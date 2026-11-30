@@ -50,8 +50,9 @@ Select **Deploy with Vercel**, or import this repository as a Next.js project in
 ## Limitations
 
 - Certificate Transparency data does not prove hosts are live. Subdomains are informational and do not contribute to the risk score. If crt.sh fails or is slow, the keyless Cert Spotter fallback checks the first page of unexpired certificate issuances and can return fewer names. No requests are sent to discovered subdomains.
-- DKIM selector discovery is best effort, SPF lookup counts are not recursive, and the headers grade is not a full policy audit.
+- DKIM selector discovery is best effort. The SPF check estimates the recursive lookup budget by following static `include` and `redirect` targets up to the 10-term limit; it does not simulate a specific sender or expand macros. The headers grade covers the final HTTPS response and is not a full policy audit.
 - Direct checks accept only publicly resolved hostnames. The server pins a validated IP for HTTPS/TLS, and independently validates and pins each HTTPS redirect. HTTPS and TLS checks contact the public server on port 443 only.
-- The 10-minute cache and the 10-requests-per-minute rate limit are per server instance, not shared or durable on Vercel. Vercel supplies the client IP; local runs use a shared bucket rather than trusting arbitrary forwarding headers. History exists only in the current browser.
+- On Vercel, rate limiting is best effort: 10 requests per minute per client IP **per instance**. The counter lives in memory, resets on cold start, and is not shared across instances, so a burst spread across instances can exceed 10 requests per minute. The 10-minute cache is also per instance. Local runs use a shared rate-limit bucket rather than trusting arbitrary forwarding headers. History exists only in the current browser.
+- An uncached scan normally makes about 18 outbound HTTP requests (16 DNS-over-HTTPS queries, one Certificate Transparency request, and one HTTPS header check), plus one TLS handshake. SPF expansion, DMARC inheritance, redirects, and CT fallback can add requests.
 
 See [Aprendizaje y arquitectura](APRENDIZAJE_Y_ARQUITECTURA.md) for a Spanish explanation of the modules, SSRF/DNS rebinding defenses, and maintenance.
