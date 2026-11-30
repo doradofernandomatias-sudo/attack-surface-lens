@@ -16,6 +16,13 @@ const CHECKS = {
 const HSTS_MAX_AGE = /(?:^|;)\s*max-age\s*=\s*(\d+)(?=\s*(?:;|$))/i;
 const FRAME_OPTIONS = /^(deny|sameorigin)(?:\s*,\s*\1)*$/i;
 const CERTIFICATE_CODES = /^(?:CERT_|ERR_TLS_CERT_|DEPTH_ZERO_SELF_SIGNED_CERT$|SELF_SIGNED_CERT_IN_CHAIN$|UNABLE_TO_(?:VERIFY_LEAF_SIGNATURE|GET_ISSUER_CERT(?:_LOCALLY)?)$)/;
+const POLICY_ORIGIN = /^[a-z][a-z\d+.-]*:\/\/(?:\[[a-f\d:.]+\]|(?:\*\.)?[a-z\d](?:[a-z\d.-]*[a-z\d])?\.?)(?::\d+)?$/i;
+
+function isPolicyOrigin(value: string) {
+  if (!POLICY_ORIGIN.test(value)) return false;
+  const url = URL.parse(value);
+  return Boolean(url && url.origin !== "null");
+}
 
 function validPermissionsPolicy(policy: string) {
   let i = 0;
@@ -37,14 +44,11 @@ function validPermissionsPolicy(policy: string) {
 
   function consumeItem() {
     if (policy[i] !== '"') return consume(token);
-    i++;
+    const start = ++i;
     while (i < policy.length) {
       const code = policy.charCodeAt(i++);
-      if (code === 0x22) return true;
-      if (code === 0x5c) {
-        if (policy[i] !== '"' && policy[i] !== "\\") return false;
-        i++;
-      } else if (code < 0x20 || code > 0x7e) return false;
+      if (code === 0x22) return isPolicyOrigin(policy.slice(start, i - 1));
+      if (code === 0x5c || code < 0x20 || code > 0x7e) return false;
     }
     return false;
   }

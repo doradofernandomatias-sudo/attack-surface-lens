@@ -151,7 +151,7 @@ describe("module parsers", () => {
 
   it("credits Permissions-Policy allowlists only with valid syntax", () => {
     expect(parseSecurityHeaders({ "permissions-policy": 'geolocation=(self "https://example.com"), camera=(), fullscreen=*' }).score).toBe(10);
-    expect(parseSecurityHeaders({ "permissions-policy": 'geolocation=self, camera="https://example.com/a,b"' }).score).toBe(10);
+    expect(parseSecurityHeaders({ "permissions-policy": 'geolocation=self, camera="https://example.com:8443", microphone=("https://*.example.com" "https://[2001:db8::1]")' }).score).toBe(10);
     const invalid = String.raw`geolocation=("https://example.com\ https://other.example")`;
     expect(parseSecurityHeaders({ "permissions-policy": invalid })).toMatchObject({
       score: 0, findings: expect.arrayContaining([{ label: "permissions-policy", value: "Not credited: " + invalid }]),
@@ -159,6 +159,13 @@ describe("module parsers", () => {
     expect(parseSecurityHeaders({ "permissions-policy": "geolocation=(self" }).score).toBe(0);
     expect(parseSecurityHeaders({ "permissions-policy": "geolocation=self," }).score).toBe(0);
   });
+
+  it.each(["self", "*", "not-an-origin", "https://example.com/path", "https://user@example.com", "https://example.com:99999"])(
+    "does not credit %s as a quoted Permissions-Policy origin", (value) => {
+      expect(parseSecurityHeaders({ "permissions-policy": 'geolocation="' + value + '"' }).score).toBe(0);
+      expect(parseSecurityHeaders({ "permissions-policy": 'geolocation=(self "' + value + '")' }).score).toBe(0);
+    },
+  );
 
   it("rejects a near-limit malformed Permissions-Policy without backtracking", () => {
     const value = "geolocation=(self" + " ".repeat(30_000) + ' "invalid\\ escape")';
