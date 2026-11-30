@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { parseSubdomains } from "../src/lib/modules/crtsh";
+import { parseSubdomains, scanSubdomains } from "../src/lib/modules/crtsh";
 import { parseDnsResponse, parseTxt } from "../src/lib/modules/dns";
 import { parseDkim, parseDmarc, parseSpf, scanEmail } from "../src/lib/modules/email";
 import { parseSecurityHeaders } from "../src/lib/modules/headers";
@@ -17,6 +17,26 @@ describe("module parsers", () => {
     expect(many).toMatchObject({ total: 151 });
     expect(many.names).toHaveLength(150);
     expect(() => parseSubdomains({}, "example.com")).toThrow("Invalid Certificate Transparency");
+  });
+
+  it("recovers from a crt.sh 404 using the keyless Cert Spotter source", async () => {
+    const request = vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(new Response(null, { status: 404 }))
+      .mockResolvedValueOnce(Response.json([
+        { dns_names: ["*.API.Example.COM", "api.example.com", "example.com", "unrelated.example.org"] },
+        { dns_names: ["www.example.com", null] },
+      ]));
+    try {
+      const result = await scanSubdomains("example.com", AbortSignal.timeout(1000));
+      expect(result.raw).toEqual({ source: "Cert Spotter", total: 2, names: ["api.example.com", "www.example.com"] });
+      expect(request.mock.calls.map(([url]) => String(url))).toEqual([
+        "https://crt.sh/?q=%25.example.com&output=json",
+        "https://api.certspotter.com/v1/issuances?domain=example.com&include_subdomains=true&expand=dns_names",
+      ]);
+      expect(request.mock.calls[1][1]).toMatchObject({ redirect: "error", headers: { accept: "application/json" } });
+    } finally {
+      request.mockRestore();
+    }
   });
 
   it("filters each DNS type and distinguishes NXDOMAIN from resolver errors", () => {

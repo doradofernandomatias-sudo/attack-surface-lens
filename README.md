@@ -10,7 +10,7 @@ Enter a domain such as `github.com` and select **Scan domain**. Use **Cargar esc
 
 | Module | What the report shows |
 | --- | --- |
-| Subdomains | Public certificate names from crt.sh |
+| Subdomains | Public certificate names from crt.sh or the Cert Spotter fallback |
 | DNS records | Cloudflare DNS-over-HTTPS answers for A, AAAA, MX, NS, and TXT |
 | Email security | SPF, DMARC, and DKIM records found under common selectors |
 | HTTP security headers | HSTS, CSP, X-Frame-Options, X-Content-Type-Options, Referrer-Policy, and Permissions-Policy |
@@ -49,7 +49,7 @@ Select **Deploy with Vercel**, or import this repository as a Next.js project in
 
 ## Limitations
 
-- Certificate Transparency data can be historical and crt.sh may be slow, rate-limited, or unavailable. No requests are sent to discovered subdomains.
+- Certificate Transparency data does not prove hosts are live. If crt.sh fails or is slow, the keyless Cert Spotter fallback checks the first page of unexpired certificate issuances and can return fewer names. No requests are sent to discovered subdomains.
 - DKIM selector discovery is best effort, SPF lookup counts are not recursive, and the headers grade is not a full policy audit.
 - Direct checks accept only publicly resolved hostnames. The server pins a validated IP for HTTPS/TLS, and independently validates and pins each HTTPS redirect. HTTPS and TLS checks contact the public server on port 443 only.
 - The 10-minute cache and the 10-requests-per-minute rate limit are per server instance, not shared or durable on Vercel. Vercel supplies the client IP; local runs use a shared bucket rather than trusting arbitrary forwarding headers. History exists only in the current browser.
