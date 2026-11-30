@@ -231,7 +231,7 @@ export function Dashboard() {
     <header className="topbar">
       <div className="shell nav">
         <Link href="/" className="brand" aria-label="Attack Surface Lens home"><span className="brand-mark"><Icon name="lens" size={23} /></span>Attack Surface <span>Lens</span></Link>
-        <a className="github" href={SOURCE}><Icon name="github" size={16} /> GitHub <span aria-hidden="true">↗</span></a>
+        <a className="github" href={SOURCE} target="_blank" rel="noopener noreferrer"><Icon name="github" size={16} /> GitHub <span aria-hidden="true">↗</span></a>
       </div>
     </header>
     <main className="shell">
