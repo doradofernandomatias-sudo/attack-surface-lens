@@ -10,6 +10,14 @@ describe("SSRF validation", () => {
     expect(normalizeDomain("bücher.de")).toBe("xn--bcher-kva.de");
   });
 
+  it("rejects a 255-character hostname rather than changing its target", () => {
+    const hostname = (lastLabelLength: number) =>
+      ["a".repeat(63), "b".repeat(63), "c".repeat(63), "d".repeat(lastLabelLength), "example", "com"].join(".");
+    expect(hostname(51)).toHaveLength(255);
+    expect(() => normalizeDomain(hostname(51))).toThrow("The hostname must be 253 characters or fewer.");
+    expect(normalizeDomain(hostname(49) + ".")).toBe(hostname(49));
+  });
+
   it.each(["localhost", "test.local", "foo.internal", "com", "1.2.3.4", "127.1", "0x7f000001", "[::1]",
     "::ffff:127.0.0.1", "https://example.com", "example.com:443", "x@example.com", "example.com/path",
     "example%2ecom", "-test.com", "foo..com", `${"x".repeat(64)}.com`])("rejects %s", (domain) => {

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useRef, useState, useSyncExternalStore, type FormEvent } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent, type Ref } from "react";
 import { createDemoReport } from "../lib/demo";
 import { MODULES, type ModuleId, type Report } from "../lib/report";
 import { Icon } from "./icons";
@@ -63,7 +63,7 @@ function exportReport(report: Report) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-function ReportView({ report }: { report: Report }) {
+function ReportView({ report, headingRef }: { report: Report; headingRef: Ref<HTMLHeadingElement> }) {
   const risk = report.riskScore;
   const partial = report.completedModules !== IDS.length;
   const level = risk === null ? "Unavailable" : risk < 25 ? "Low risk" : risk < 50 ? "Moderate risk" : risk < 75 ? "Elevated risk" : "High risk";
@@ -78,7 +78,7 @@ function ReportView({ report }: { report: Report }) {
       </div>
       <div className="report-heading">
         <p className="eyebrow">{report.demo ? "SIMULATED REPORT" : "LIVE SCAN REPORT"}</p>
-        <h2 id="report-title">{report.domain}</h2>
+        <h2 id="report-title" ref={headingRef} tabIndex={-1} aria-label={`Report for ${report.domain}`}>{report.domain}</h2>
         <p>{level} <span aria-hidden="true">·</span> {report.completedModules}/{IDS.length} modules completed {!report.demo && `· ${(report.durationMs / 1000).toFixed(1)}s`}</p>
         {partial && <p className="partial">Unavailable modules are excluded from the weighted score.</p>}
         {report.demo && <p className="partial">Sample data only. No network requests were made.</p>}
@@ -107,26 +107,36 @@ function ReportView({ report }: { report: Report }) {
 
 export function Dashboard() {
   const [domain, setDomain] = useState("");
-  const [report, setReport] = useState<Report | null>(null);
-  const [error, setError] = useState("");
+  const [selection, setSelection] = useState<{ report: Report } | null>(null);
+  const [error, setError] = useState<{ message: string; field: boolean } | null>(null);
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
+  const [attemptedDomain, setAttemptedDomain] = useState("");
   const reportSection = useRef<HTMLElement>(null);
+  const reportHeading = useRef<HTMLHeadingElement>(null);
   const snapshot = useSyncExternalStore(subscribe, readHistory, () => "[]");
   const history = getHistory(snapshot);
+  const report = selection?.report;
+
+  useEffect(() => {
+    if (!selection) return;
+    reportSection.current?.scrollIntoView({ block: "start" });
+    reportHeading.current?.focus({ preventScroll: true });
+  }, [selection]);
 
   function showReport(next: Report, save: boolean) {
-    setReport(next);
-    setError("");
+    setSelection({ report: next });
+    setError(null);
+    setAttemptedDomain("");
     setNotice(save && !saveReport(next) ? "Browser storage is unavailable. You can still export this report." : "");
-    requestAnimationFrame(() => reportSection.current?.scrollIntoView({ block: "start" }));
   }
 
   async function handleScan(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy) return;
     setBusy(true);
-    setError("");
+    setAttemptedDomain(domain.trim() || "the entered domain");
+    setError(null);
     setNotice("");
     try {
       const response = await fetch("/api/scan", {
@@ -134,10 +144,12 @@ export function Dashboard() {
         body: JSON.stringify({ domain }), signal: AbortSignal.timeout(29_000),
       });
       const payload = await response.json().catch(() => null);
-      if (!response.ok || !payload) throw new Error(payload?.error ?? "The scan did not complete. Please try again.");
-      showReport(payload, true);
+      if (response.ok && payload) showReport(payload, true);
+      else setError({ message: payload?.error ?? "The scan did not complete. Please try again.",
+        field: response.status === 400 || response.status === 422 });
     } catch (error) {
-      setError(error instanceof Error && error.name !== "TimeoutError" ? error.message : "The scan timed out. Please try again.");
+      setError({ message: error instanceof Error && error.name === "TimeoutError" ? "The scan timed out. Please try again." :
+        "Could not reach the scan service. Please try again.", field: false });
     } finally {
       setBusy(false);
     }
@@ -164,23 +176,32 @@ export function Dashboard() {
         <form onSubmit={handleScan}>
           <label htmlFor="domain">Domain name</label>
           <div className="form-line">
-            <div className="input-wrap"><Icon name="globe" size={21} /><input id="domain" value={domain} onChange={(event) => setDomain(event.target.value)}
-              placeholder="example.com" autoComplete="off" autoCorrect="off" autoCapitalize="none" spellCheck={false} maxLength={254} required /></div>
-            <button type="submit" className="primary" disabled={busy}>{busy ? "Scanning…" : "Scan domain"}<Icon name="arrow" /></button>
+            <div className="input-wrap"><Icon name="globe" size={21} /><input id="domain" value={domain} onChange={(event) => {
+              setDomain(event.target.value);
+              if (error?.field) setError(null);
+            }} aria-invalid={error?.field || undefined} aria-describedby={error?.field ? "domain-hint scan-error" : "domain-hint"}
+              placeholder="example.com" autoComplete="off" autoCorrect="off" autoCapitalize="none" spellCheck={false} required /></div>
+            <div className="scan-actions">
+              <button type="submit" className="primary" disabled={busy}>{busy ? "Scanning…" : "Scan domain"}<Icon name="arrow" /></button>
+              <button className="quiet-button demo" type="button" lang="es" aria-describedby="demo-hint" disabled={busy}
+                onClick={() => showReport(createDemoReport(), true)}><Icon name="play" size={14} /> Cargar escaneo de ejemplo (Demo)</button>
+            </div>
           </div>
+          <div className="scan-meta">
+            <span id="domain-hint">Enter a hostname such as example.com, without https:// or a path.</span>
+            <span id="demo-hint">Sample report · no scan required</span>
+          </div>
+          {error && <p id="scan-error" className="form-feedback error" role="alert">{error.message}</p>}
         </form>
-        <div className="scan-meta">
-          <span><Icon name="tls" size={15} /> Public sources only · No port scanning</span>
-          <button className="demo" type="button" lang="es" disabled={busy} onClick={() => showReport(createDemoReport(), true)}>
-            <Icon name="play" size={14} /> Cargar escaneo de ejemplo (Demo)
-          </button>
-        </div>
-        {busy && <p className="form-feedback" role="status">Checking five modules in parallel. This can take a few seconds.</p>}
-        {error && <p className="form-feedback error" role="alert">{error}</p>}
+        {busy && <p className="form-feedback" role="status">Scanning {attemptedDomain} across five modules.</p>}
         {notice && <p className="form-feedback" role="status">{notice}</p>}
       </section>
       <section ref={reportSection} className="results" aria-label={report ? "Scan report" : "What we check"}>
-        {report ? <ReportView report={report} /> : <>
+        {report ? <>
+          {attemptedDomain && <p className="report-context"><strong>Previous report</strong> · {busy ?
+            `Scanning ${attemptedDomain}…` : `No new report was generated for ${attemptedDomain}.`}</p>}
+          <ReportView report={report} headingRef={reportHeading} />
+        </> : <>
           <div className="section-heading"><h2>What we check</h2><p>Five modules · One risk score</p></div>
           <div className="module-preview">{IDS.map((id, i) => <div className="preview-card panel" key={id}>
             <div className="preview-top"><span className="module-icon"><Icon name={MODULE_ICONS[id]} /></span><span>0{i + 1}</span></div>
