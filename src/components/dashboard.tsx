@@ -9,7 +9,7 @@ import { getModuleGuidance, getSubdomainNames } from "../lib/report-guidance";
 import { getRiskLevel, GRADE_THRESHOLDS, RISK_BANDS, WEIGHTS } from "../lib/scoring";
 import { Icon } from "./icons";
 
-const SOURCE = "https://github.com/doradofernandomatias-sudo/attack-surface-lens";
+const SOURCE = "https://github.com/g0xlden/attack-surface-lens";
 const HISTORY_KEY = "attack-surface-lens:history:v1";
 const HISTORY_EVENT = "asl-history-change";
 const IDS = Object.keys(MODULES) as ModuleId[];
