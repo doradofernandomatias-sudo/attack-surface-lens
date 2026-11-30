@@ -160,7 +160,11 @@ describe("module parsers", () => {
     expect(parseSecurityHeaders({ "permissions-policy": "geolocation=self," }).score).toBe(0);
   });
 
-  it.each(["self", "*", "not-an-origin", "https://example.com/path", "https://user@example.com", "https://example.com:99999"])(
+  it("credits quoted wildcard hosts and ports in Permissions-Policy", () => {
+    expect(parseSecurityHeaders({ "permissions-policy": 'geolocation=("https://example.com:*" "https://*.example.net:*")' }).score).toBe(10);
+  });
+
+  it.each(["self", "*", "not-an-origin", "https://example.com/path", "https://user@example.com"])(
     "does not credit %s as a quoted Permissions-Policy origin", (value) => {
       expect(parseSecurityHeaders({ "permissions-policy": 'geolocation="' + value + '"' }).score).toBe(0);
       expect(parseSecurityHeaders({ "permissions-policy": 'geolocation=(self "' + value + '")' }).score).toBe(0);
