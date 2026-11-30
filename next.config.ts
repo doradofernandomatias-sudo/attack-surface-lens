@@ -17,7 +17,7 @@ export const SECURITY_HEADERS = [
       "base-uri 'self'",
       "form-action 'self'",
       "frame-ancestors 'none'",
-      "upgrade-insecure-requests",
+      ...(process.env.VERCEL ? ["upgrade-insecure-requests"] : []),
     ].join("; "),
   },
   { key: "X-Frame-Options", value: "DENY" },
