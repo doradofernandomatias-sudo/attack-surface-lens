@@ -1,4 +1,4 @@
-name: Quality checks
+name: Quality and Security Checks
 
 on:
   pull_request:
@@ -21,3 +21,22 @@ jobs:
       - run: npm run lint
       - run: npm test
       - run: npm run build
+      - run: npm audit --audit-level=high
+
+  secrets:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Scan repository history (including merge commits) with gitleaks
+        run: >
+          docker run --rm -v "${{ github.workspace }}:/repo"
+          zricethezav/gitleaks:latest detect --source=/repo --log-opts="--all -m" --redact --no-banner
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build production Docker image
+        run: docker build -t attack-surface-lens:ci .

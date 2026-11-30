@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { SECURITY_HEADERS } from "../next.config";
 import { POST } from "../src/app/api/scan/route";
-import { scanHeaders } from "../src/lib/modules/headers";
+import { parseSecurityHeaders, scanHeaders } from "../src/lib/modules/headers";
 import { scanTls } from "../src/lib/modules/tls";
 
 vi.mock("../src/lib/modules/headers", async (importOriginal) => ({
@@ -69,6 +70,25 @@ describe("scan API", () => {
     const limited = await POST(request("localhost", "192.0.2.3"));
     expect(limited.status).toBe(429);
     expect(Number(limited.headers.get("retry-after"))).toBeGreaterThan(0);
+    expect(limited.headers.get("cache-control")).toBe("no-store");
     expect((await POST(request("localhost", "192.0.2.4"))).status).toBe(400);
+  });
+
+  it("extracts the first IP from comma-separated x-vercel-forwarded-for headers and sets no-store", async () => {
+    vi.stubEnv("VERCEL", "1");
+    for (let i = 0; i < 10; i++) {
+      const res = await POST(request("localhost", "192.0.2.5, 198.51.100.1"));
+      expect(res.status).toBe(400);
+      expect(res.headers.get("cache-control")).toBe("no-store");
+    }
+    expect((await POST(request("localhost", "192.0.2.5, 198.51.100.2"))).status).toBe(429);
+    expect((await POST(request("localhost", "192.0.2.6, 198.51.100.1"))).status).toBe(400);
+  });
+
+  it("configures app security headers that pass its own headers audit with a full score", () => {
+    const headerMap = Object.fromEntries(SECURITY_HEADERS.map(({ key, value }) => [key.toLowerCase(), value]));
+    const parsed = parseSecurityHeaders(headerMap);
+    expect(parsed.score).toBe(100);
+    expect(parsed.findings.every(({ value }) => value !== "Not set" && !value.startsWith("Not credited:"))).toBe(true);
   });
 });

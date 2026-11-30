@@ -1,0 +1,17 @@
+.git
+.github
+.next
+.vercel
+coverage
+docs
+node_modules
+out
+tests
+.env*
+*.tsbuildinfo
+next-env.d.ts
+APRENDIZAJE_Y_ARQUITECTURA.md
+MAINTAINER_GUIDE.md
+README.md
+Dockerfile
+docker-compose.yml

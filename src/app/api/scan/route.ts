@@ -35,11 +35,24 @@ async function readDomain(request: Request) {
   }
 }
 
+const NO_STORE_HEADERS = { "Cache-Control": "no-store" };
+
+function jsonResponse(body: unknown, init?: ResponseInit) {
+  const headers = new Headers(init?.headers);
+  for (const [key, value] of Object.entries(NO_STORE_HEADERS)) headers.set(key, value);
+  return Response.json(body, { ...init, headers });
+}
+
+function getClientIp(request: Request) {
+  if (!process.env.VERCEL) return "unknown";
+  const first = request.headers.get("x-vercel-forwarded-for")?.split(",")[0]?.trim();
+  return first && isIP(first) ? first : "unknown";
+}
+
 export async function POST(request: Request) {
-  const forwardedIp = process.env.VERCEL ? request.headers.get("x-vercel-forwarded-for")?.trim() : undefined;
-  const retryAfter = limiter.check(forwardedIp && isIP(forwardedIp) ? forwardedIp : "unknown");
+  const retryAfter = limiter.check(getClientIp(request));
   if (retryAfter) {
-    return Response.json({ error: "Too many requests. Please try again shortly." },
+    return jsonResponse({ error: "Too many requests. Please try again shortly." },
       { status: 429, headers: { "Retry-After": String(retryAfter) } });
   }
 
@@ -47,17 +60,17 @@ export async function POST(request: Request) {
   try {
     domain = await readDomain(request);
   } catch (error) {
-    return Response.json({ error: error instanceof DomainError ? error.message : "Send a JSON object with a domain field." }, { status: 400 });
+    return jsonResponse({ error: error instanceof DomainError ? error.message : "Send a JSON object with a domain field." }, { status: 400 });
   }
 
   const cached = cache.get(domain);
-  if (cached) return Response.json(cached);
+  if (cached) return jsonResponse(cached);
   try {
     const report = await scan(domain);
     if (report.completedModules) cache.set(domain, report);
-    return Response.json(report);
+    return jsonResponse(report);
   } catch (error) {
-    if (error instanceof DomainError) return Response.json({ error: error.message }, { status: 422 });
-    return Response.json({ error: "Public DNS resolution failed. No direct checks were attempted." }, { status: 502 });
+    if (error instanceof DomainError) return jsonResponse({ error: error.message }, { status: 422 });
+    return jsonResponse({ error: "Public DNS resolution failed. No direct checks were attempted." }, { status: 502 });
   }
 }
