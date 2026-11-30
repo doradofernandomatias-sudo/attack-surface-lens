@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent, type Ref } from "react";
 import { createDemoReport } from "../lib/demo";
+import { getHistory, HISTORY_LIMIT, isReport, limitHistory } from "../lib/history";
 import { MODULES, type ModuleId, type Report } from "../lib/report";
 import { getRiskLevel, GRADE_THRESHOLDS, RISK_BANDS, WEIGHTS } from "../lib/scoring";
 import { Icon } from "./icons";
@@ -28,16 +29,6 @@ function readHistory() {
   try { return localStorage.getItem(HISTORY_KEY) ?? "[]"; } catch { return "[]"; }
 }
 
-function getHistory(snapshot: string): Report[] {
-  try {
-    const entries = JSON.parse(snapshot);
-    return Array.isArray(entries) ? entries.filter((item) =>
-      item && typeof item.id === "string" && typeof item.domain === "string" &&
-      typeof item.scannedAt === "string" && item.modules && IDS.every((id) => item.modules[id]),
-    ) : [];
-  } catch { return []; }
-}
-
 function updateHistory(entries: Report[]) {
   try {
     localStorage.setItem(HISTORY_KEY, JSON.stringify(entries));
@@ -47,10 +38,9 @@ function updateHistory(entries: Report[]) {
 }
 
 function saveReport(report: Report) {
-  const entries = getHistory(readHistory()).filter((entry) => entry.id !== report.id);
-  while (entries.length > 11) entries.pop();
-  for (let count = entries.length; count >= 0; count--) {
-    if (updateHistory([report, ...entries.slice(0, count)])) return true;
+  const entries = limitHistory([report, ...getHistory(readHistory())]);
+  for (let count = entries.length; count > 0; count--) {
+    if (updateHistory(entries.slice(0, count))) return true;
   }
   return false;
 }
@@ -126,8 +116,11 @@ export function Dashboard() {
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const [attemptedDomain, setAttemptedDomain] = useState("");
+  const [clearedHistory, setClearedHistory] = useState<Report[] | null>(null);
   const reportSection = useRef<HTMLElement>(null);
   const reportHeading = useRef<HTMLHeadingElement>(null);
+  const historyHeading = useRef<HTMLHeadingElement>(null);
+  const undoButton = useRef<HTMLButtonElement>(null);
   const snapshot = useSyncExternalStore(subscribe, readHistory, () => "[]");
   const history = getHistory(snapshot);
   const report = selection?.report;
@@ -137,6 +130,16 @@ export function Dashboard() {
     reportSection.current?.scrollIntoView({ block: "start" });
     reportHeading.current?.focus({ preventScroll: true });
   }, [selection]);
+
+  useEffect(() => {
+    if (!clearedHistory) return;
+    undoButton.current?.focus({ preventScroll: true });
+    const timeout = window.setTimeout(() => {
+      if (document.activeElement === undoButton.current) historyHeading.current?.focus({ preventScroll: true });
+      setClearedHistory(null);
+    }, 5000);
+    return () => window.clearTimeout(timeout);
+  }, [clearedHistory]);
 
   function showReport(next: Report, save: boolean) {
     setSelection({ report: next });
@@ -158,7 +161,7 @@ export function Dashboard() {
         body: JSON.stringify({ domain }), signal: AbortSignal.timeout(29_000),
       });
       const payload = await response.json().catch(() => null);
-      if (response.ok && payload) showReport(payload, true);
+      if (response.ok && isReport(payload)) showReport(payload, true);
       else setError({ message: payload?.error ?? "The scan did not complete. Please try again.",
         field: response.status === 400 || response.status === 422 });
     } catch (error) {
@@ -170,7 +173,27 @@ export function Dashboard() {
   }
 
   function changeHistory(entries: Report[]) {
-    setNotice(updateHistory(entries) ? "" : "Could not update history in this browser.");
+    const saved = updateHistory(entries);
+    setNotice(saved ? "" : "Could not update history in this browser.");
+    return saved;
+  }
+
+  function clearHistory() {
+    const previous = getHistory(readHistory());
+    if (previous.length && changeHistory([])) setClearedHistory(previous);
+  }
+
+  function undoClearHistory() {
+    if (clearedHistory && changeHistory(limitHistory([...getHistory(readHistory()), ...clearedHistory]))) {
+      historyHeading.current?.focus({ preventScroll: true });
+      setClearedHistory(null);
+    }
+  }
+
+  function deleteHistoryItem(id: string) {
+    if (changeHistory(getHistory(readHistory()).filter((item) => item.id !== id))) {
+      historyHeading.current?.focus({ preventScroll: true });
+    }
   }
 
   return <>
@@ -224,9 +247,12 @@ export function Dashboard() {
         </>}
       </section>
       <section className="history" aria-labelledby="history-title">
-        <div className="section-heading"><h2 id="history-title">Scan history</h2>
-          {history.length > 0 && <button className="text-button" onClick={() => changeHistory([])}>Clear all</button>}
+        <div className="section-heading">
+          <div><h2 id="history-title" ref={historyHeading} tabIndex={-1}>Scan history</h2><p>Keeps your last {HISTORY_LIMIT} scans</p></div>
+          {history.length > 0 && <button className="text-button" onClick={clearHistory}>Clear all</button>}
         </div>
+        {clearedHistory && <div className="history-toast panel"><p role="status">Scan history cleared.</p>
+          <button type="button" className="text-button" ref={undoButton} onClick={undoClearHistory}>Undo</button></div>}
         {history.length === 0 ? <div className="empty-history panel"><Icon name="clock" /><p>No scans yet. Reports you open will be saved in this browser.</p></div> :
           <ul className="history-list panel">{history.map((entry) => <li key={entry.id}>
             <button className="history-open" disabled={busy} onClick={() => showReport(entry, false)}>
@@ -234,7 +260,7 @@ export function Dashboard() {
               <span className="history-risk">{entry.riskScore ?? "–"}/100</span><Icon name="arrow" size={16} />
             </button>
             <button className="delete-button" aria-label={`Delete ${entry.demo ? "demo report" : entry.domain} from history`}
-              onClick={() => changeHistory(history.filter((item) => item.id !== entry.id))}><Icon name="trash" size={17} /></button>
+              onClick={() => deleteHistoryItem(entry.id)}><Icon name="trash" size={17} /></button>
           </li>)}</ul>}
       </section>
     </main>
