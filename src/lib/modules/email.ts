@@ -26,12 +26,24 @@ function dmarcPolicy(value: string | undefined) {
   return policy === "none" || policy === "quarantine" || policy === "reject" ? policy : null;
 }
 
+function isReportingUri(value: string) {
+  const [uri, limit, extra] = value.trim().split("!");
+  if (extra !== undefined || (limit !== undefined && !/^\d+[kmgt]?$/i.test(limit))) return false;
+  if (!/^[a-z][a-z\d+.-]*:(?:[\w.\-~:/?#[\]@$&'()*+;=]|%[a-f\d]{2})+$/i.test(uri) || !URL.canParse(uri)) return false;
+  const url = new URL(uri);
+  return url.protocol !== "mailto:" || /^[^@]+@[^@]+$/.test(url.pathname);
+}
+
 export function parseDmarc(txt: string[], useSubdomainPolicy = false) {
   const records = txt.map(parseTxt).filter((record) => /^v\s*=\s*DMARC1(?:\s*;|$)/i.test(record));
   const tags = parseTags(records.length === 1 ? records[0] : "");
   const policy = dmarcPolicy(tags.get("p"));
-  const effectivePolicy = policy && useSubdomainPolicy && tags.has("sp") ? dmarcPolicy(tags.get("sp")) : policy;
-  return { records, policy: effectivePolicy, aggregateReports: Boolean(tags.get("rua")) };
+  const subdomainPolicy = dmarcPolicy(tags.get("sp"));
+  const aggregateReports = tags.get("rua")?.split(",").some(isReportingUri) ?? false;
+  const effectivePolicy = !policy || (tags.has("sp") && !subdomainPolicy)
+    ? (aggregateReports ? "none" : null)
+    : (useSubdomainPolicy ? subdomainPolicy ?? policy : policy);
+  return { records, policy: effectivePolicy, aggregateReports };
 }
 
 async function lookupDmarc(domain: string, signal: AbortSignal) {

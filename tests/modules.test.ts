@@ -49,6 +49,15 @@ describe("module parsers", () => {
     expect(parseDmarc(["v=DMARC1; p=maybe"]).policy).toBeNull();
   });
 
+  it.each([false, true])("uses monitoring for invalid DMARC policies only with a valid rua URI (inherited: %s)", (inherited) => {
+    expect(parseDmarc(["v=DMARC1; p=unknown; rua=bad, mailto:dmarc@example.com!10m"], inherited))
+      .toMatchObject({ policy: "none", aggregateReports: true });
+    expect(parseDmarc(["v=DMARC1; p=reject; sp=unknown; rua=mailto:dmarc@example.com"], inherited))
+      .toMatchObject({ policy: "none", aggregateReports: true });
+    expect(parseDmarc(["v=DMARC1; p=unknown; rua=bad, mailto:not-an-address, mailto:dmarc@example.com!bad"], inherited))
+      .toMatchObject({ policy: null, aggregateReports: false });
+  });
+
   it("credits only non-revoked DKIM keys and accepts split quoted values", () => {
     expect(parseDkim(['"v=DKIM1; p=QU" "JDRA=="', "v=DKIM1; p=", "v=other; p=QUJD", "v=spf1 -all"]))
       .toEqual(["v=DKIM1; p=QUJDRA=="]);
@@ -101,9 +110,10 @@ describe("module parsers", () => {
 
 describe("DMARC policy discovery", () => {
   it.each([
-    ["v=DMARC1; p=reject; sp=quarantine", "quarantine", 30],
-    ["v=DMARC1; p=reject", "reject", 35],
-  ])("inherits the effective policy from %s when the subdomain has no DMARC record", async (record, policy, score) => {
+    ["v=DMARC1; p=reject; sp=quarantine", "quarantine", 30, "no aggregate reporting"],
+    ["v=DMARC1; p=reject", "reject", 35, "no aggregate reporting"],
+    ["v=DMARC1; p=reject; sp=unknown; rua=mailto:dmarc@example.co.uk", "none", 15, "reports configured"],
+  ])("inherits the effective policy from %s when the subdomain has no DMARC record", async (record, policy, score, reporting) => {
     const fetchFixture = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       const name = new URL(String(input)).searchParams.get("name");
       return Response.json({ Status: 0, Answer: name === "_dmarc.example.co.uk" ? [{ type: 16, data: record }] : [] });
@@ -114,7 +124,7 @@ describe("DMARC policy discovery", () => {
         score, raw: { dmarc: { policy, inheritedFrom: "example.co.uk" } },
       });
       expect(result.findings).toContainEqual({
-        label: "DMARC", value: `p=${policy} (inherited from example.co.uk) · no aggregate reporting`,
+        label: "DMARC", value: `p=${policy} (inherited from example.co.uk) · ${reporting}`,
       });
       expect(fetchFixture.mock.calls.map(([input]) => new URL(String(input)).searchParams.get("name")))
         .not.toContain("_dmarc.eu.example.co.uk");
