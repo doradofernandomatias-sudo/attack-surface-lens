@@ -20,10 +20,11 @@ export function parseSecurityHeaders(headers: Record<string, string | string[] |
     const entry = headers[name];
     return [name, (Array.isArray(entry) ? entry.join(", ") : entry ?? "").trim()];
   }));
-  const hstsMaxAges = result["strict-transport-security"].split(",").map((value) => value.match(HSTS_MAX_AGE)?.[1]);
+  const [firstHsts] = result["strict-transport-security"].split(",", 1);
+  const hstsMaxAge = firstHsts.match(HSTS_MAX_AGE)?.[1];
   const referrer = result["referrer-policy"].toLowerCase().split(",").map((part) => part.trim()).pop() ?? "";
   const present = {
-    "strict-transport-security": hstsMaxAges.every((age) => age !== undefined) && Number(hstsMaxAges[0]) > 0,
+    "strict-transport-security": Number(hstsMaxAge) > 0,
     "content-security-policy": Boolean(result["content-security-policy"]),
     "x-frame-options": /^(deny|sameorigin)$/i.test(result["x-frame-options"]),
     "x-content-type-options": /^nosniff$/i.test(result["x-content-type-options"]),

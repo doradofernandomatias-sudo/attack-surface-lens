@@ -86,11 +86,10 @@ describe("module parsers", () => {
     expect(parseSecurityHeaders({ "strict-transport-security": ["max-age=0", "max-age=31536000"] }).score).toBe(0);
   });
 
-  it.each(["max-age=31536000, foo", "max-age=31536000, max-age=nope", "max-age=31536000, "])(
-    "rejects a malformed comma-joined HSTS value: %s", (value) => {
-      expect(parseSecurityHeaders({ "strict-transport-security": value }).score).toBe(0);
-    },
-  );
+  it("credits a valid first HSTS value even when a duplicate is malformed", () => {
+    expect(parseSecurityHeaders({ "strict-transport-security": "max-age=31536000, foo" }).score).toBe(25);
+    expect(parseSecurityHeaders({ "strict-transport-security": "foo, max-age=31536000" }).score).toBe(0);
+  });
 
   it("reports trust, dates, and days remaining without treating expired or untrusted certs as healthy", () => {
     const cert = {
