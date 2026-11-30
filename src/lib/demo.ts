@@ -1,8 +1,9 @@
 import type { Finding, ModuleId, ModuleResult, Report } from "./report";
 import { getGrade, summarizeRisk } from "./scoring";
 
-function sample(score: number, findings: Finding[], raw: unknown): ModuleResult {
-  return { status: "ok", score, grade: getGrade(score), findings, raw, durationMs: 0 };
+function sample(score: number | null, findings: Finding[], raw: unknown): ModuleResult {
+  const rating = score === null ? { score, grade: null } : { score, grade: getGrade(score) };
+  return { status: "ok", ...rating, findings, raw, durationMs: 0 };
 }
 
 export function createDemoReport(): Report {
@@ -14,7 +15,7 @@ export function createDemoReport(): Report {
   };
   const validTo = new Date(Date.now() + 47 * 86_400_000).toISOString();
   const modules: Record<ModuleId, ModuleResult> = {
-    subdomains: sample(95, [{ label: "Discovered names", value: "4" }, { label: "Listed in report", value: "4" },
+    subdomains: sample(null, [{ label: "Discovered names", value: "4" }, { label: "Listed in report", value: "4" },
       { label: "Source", value: "Certificate Transparency · simulated results" }],
       { total: 4, names: ["api.example.com", "mail.example.com", "status.example.com", "www.example.com"] }),
     dns: sample(100, Object.entries(records).map(([label, values]) => ({ label, value: `${values.length} record(s)` })), records),

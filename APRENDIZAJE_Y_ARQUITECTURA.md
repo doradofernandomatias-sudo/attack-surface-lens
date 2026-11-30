@@ -30,7 +30,7 @@ SSRF significa que alguien intenta usar el servidor de la aplicación para conec
 
 ## Puntaje y mantenimiento
 
-La nota A–F de cada módulo usa un puntaje de seguridad de 0 a 100. El riesgo global es 100 menos el promedio ponderado: cabeceras 25 %, correo 25 %, TLS 20 %, DNS 15 % y subdominios 15 %. Un módulo con error no cuenta en el promedio y, si fallan todos, el riesgo no está disponible. Para ajustar los pesos o los cortes de notas, editá `src/lib/scoring/index.ts` y sus pruebas. Las reglas de cada módulo se ajustan en su archivo.
+La nota A–F de cada módulo evaluado usa un puntaje de seguridad de 0 a 100. El riesgo global es 100 menos el promedio ponderado: los pesos relativos son cabeceras 25, correo 25, TLS 20 y DNS 15. Subdominios es informativo y nunca afecta el puntaje. Un módulo con error no cuenta en el promedio y, si fallan todos los módulos evaluados, el riesgo no está disponible. No compares directamente puntajes calculados con distintos módulos evaluados. Para ajustar los pesos o los cortes de notas, editá `src/lib/scoring/index.ts` y sus pruebas. Las reglas de cada módulo se ajustan en su archivo.
 
 - Usá Node.js 24 y ejecutá `npm ci`, `npm run dev`, `npm run lint`, `npm test` y `npm run build`. GitHub Actions ejecuta las tres últimas comprobaciones en PR y pushes a `main`.
 - Para actualizar selectores DKIM, editá `DKIM_SELECTORS` en `src/lib/modules/email.ts`. Para cambios de formato en una fuente, actualizá su parser y agregá casos a `tests/modules.test.ts`.

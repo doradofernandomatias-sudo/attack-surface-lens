@@ -13,13 +13,10 @@ export function getModuleGuidance(id: ModuleId, result: Extract<ModuleResult, { 
   const raw = fields(result.raw);
   switch (id) {
     case "subdomains":
-      return result.score < 100
-        ? { reason: "More public certificate names lower the exposure grade; they are not vulnerabilities.",
-          next: "Review the listed names and retire any DNS records you no longer need." }
-        : { reason: "No subdomains were returned by the source.",
-          next: "Compare with your inventory; Certificate Transparency is not exhaustive." };
+      return { reason: "Certificate Transparency samples public names, not live hosts or vulnerabilities.",
+        next: "Compare the names with your inventory; Certificate Transparency is not exhaustive." };
     case "dns":
-      return result.score < 100
+      return result.score !== null && result.score < 100
         ? { reason: "The hostname resolved publicly, but no NS records were returned for this exact name.",
           next: "Check delegation if this hostname is meant to be a separate DNS zone." }
         : { reason: "The hostname resolved publicly and NS records were present.",
@@ -47,6 +44,6 @@ export function getModuleGuidance(id: ModuleId, result: Extract<ModuleResult, { 
     case "tls":
       return { reason: "The grade depends on certificate trust and how close the certificate is to expiry.",
         next: raw.authorized === false ? "Check the certificate chain, hostname, and expiry first." :
-          result.score < 100 ? "Check automatic renewal before the certificate expires." : "Keep certificate renewal monitoring in place." };
+          result.score !== null && result.score < 100 ? "Check automatic renewal before the certificate expires." : "Keep certificate renewal monitoring in place." };
   }
 }

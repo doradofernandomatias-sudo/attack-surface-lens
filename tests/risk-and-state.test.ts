@@ -14,7 +14,7 @@ describe("scoring", () => {
     expect([100, 90, 89, 80, 79, 70, 69, 60, 59, 50, 49, 0].map(getGrade))
       .toEqual(["A", "A", "B", "B", "C", "C", "D", "D", "E", "E", "F", "F"]);
     const demo = createDemoReport();
-    expect(demo).toMatchObject({ demo: true, completedModules: 5, riskScore: 15 });
+    expect(demo).toMatchObject({ demo: true, completedModules: 5, riskScore: 16 });
     expect(demo.modules.email.grade).toBe("D");
   });
 
@@ -23,6 +23,14 @@ describe("scoring", () => {
     expect(summarizeRisk({ ...modules, email: failed })).toEqual({ riskScore: 8, completedModules: 4 });
     expect(summarizeRisk({ subdomains: failed, email: failed, dns: failed, headers: failed, tls: failed }))
       .toEqual({ riskScore: null, completedModules: 0 });
+  });
+
+  it("counts successful CT coverage without letting it affect the risk score", () => {
+    const { modules } = createDemoReport();
+    expect(modules.subdomains).toMatchObject({ status: "ok", score: null, grade: null });
+    expect(summarizeRisk({ ...modules, subdomains: failed })).toEqual({ riskScore: 16, completedModules: 4 });
+    expect(summarizeRisk({ subdomains: modules.subdomains, email: failed, dns: failed, headers: failed, tls: failed }))
+      .toEqual({ riskScore: null, completedModules: 1 });
   });
 
   it("labels risk bands at their displayed thresholds", () => {

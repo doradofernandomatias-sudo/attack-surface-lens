@@ -18,7 +18,9 @@ async function runModule(id: ModuleId, run: (signal: AbortSignal) => Promise<Mod
   const signal = AbortSignal.timeout(TIMEOUTS[id]);
   try {
     const data = await run(signal);
-    return { status: "ok", grade: getGrade(data.score), durationMs: Date.now() - start, ...data };
+    const { score, ...details } = data;
+    const rating = score === null ? { score, grade: null } : { score, grade: getGrade(score) };
+    return { status: "ok", durationMs: Date.now() - start, ...details, ...rating };
   } catch (error) {
     return {
       status: "error", score: null, grade: null, findings: [], raw: null, durationMs: Date.now() - start,

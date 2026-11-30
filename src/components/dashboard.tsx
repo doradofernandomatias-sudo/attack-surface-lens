@@ -83,6 +83,8 @@ function SubdomainList({ names }: { names: string[] }) {
 function ReportView({ report, headingRef }: { report: Report; headingRef: Ref<HTMLHeadingElement> }) {
   const risk = report.riskScore;
   const partial = report.completedModules !== IDS.length;
+  const legacyRisk = report.modules.subdomains.grade !== null;
+  const scoringModules = Object.keys(WEIGHTS) as (keyof typeof WEIGHTS)[];
   return <>
     <div className="report-summary panel">
       <div className="gauge" role="img" aria-label={risk === null ? "Risk score unavailable" : `Risk score ${risk} out of 100`}>
@@ -98,15 +100,16 @@ function ReportView({ report, headingRef }: { report: Report; headingRef: Ref<HT
         <h2 id="report-title" ref={headingRef} tabIndex={-1} aria-label={`Report for ${report.domain}`}>{report.domain}</h2>
         <p><strong>Risk score</strong> (higher = more risk) · {getRiskLevel(risk)}</p>
         <p>{report.completedModules}/{IDS.length} modules completed {!report.demo && `· ${(report.durationMs / 1000).toFixed(1)}s`}</p>
-        {partial && <p className="partial">Unavailable modules are excluded from the weighted score.</p>}
+        {partial && <p className="partial">Unavailable modules are excluded. Scores based on different graded modules are not directly comparable.</p>}
+        {legacyRisk && <p className="partial">This saved score used the previous method, which graded Subdomains. Run a new scan to use the current method.</p>}
         {report.demo && <p className="partial">Sample data only. No network requests were made.</p>}
       </div>
       <button className="quiet-button export" onClick={() => exportReport(report)}><Icon name="download" /> Export JSON</button>
     </div>
     <details className="methodology">
       <summary>How scoring works</summary>
-      <p>Risk is 100 minus the weighted average of completed modules’ security scores. Failed modules are excluded and the remaining weights are redistributed.</p>
-      <p><strong>Weights:</strong> {IDS.map((id) => `${MODULES[id]} ${WEIGHTS[id]}%`).join(" · ")}</p>
+      <p>Risk is 100 minus the weighted average of successful graded modules. Subdomains is informational only. The weights of failed graded modules are redistributed.</p>
+      <p><strong>Relative weights:</strong> {scoringModules.map((id) => `${MODULES[id]} ${WEIGHTS[id]}`).join(" · ")}</p>
       <p><strong>Risk bands:</strong> {formatRanges(RISK_BANDS, RISK_BANDS.map(({ label }) => label))}</p>
       <p><strong>Module grades:</strong> {formatRanges(GRADE_THRESHOLDS, GRADE_THRESHOLDS.map(({ grade }) => grade))}. Higher grades mean stronger posture.</p>
     </details>
@@ -120,11 +123,13 @@ function ReportView({ report, headingRef }: { report: Report; headingRef: Ref<HT
           <header>
             <span className="module-icon"><Icon name={MODULE_ICONS[id]} /></span>
             <div><h4>{MODULES[id]}</h4><p>{MODULE_HINTS[id]}</p></div>
-            <span className={`grade grade-${result.grade ?? "error"}`}>{result.grade ?? "Not scored"}</span>
+            {id === "subdomains" && result.status === "ok"
+              ? <span className="grade">Info only</span>
+              : <span className={`grade grade-${result.grade ?? "error"}`}>{result.grade ?? "Not scored"}</span>}
           </header>
           {result.status === "error" ? <div className="module-error"><strong>Source unavailable; not scored.</strong><p>{result.error}</p></div> : <>
             <dl>{result.findings.map((finding) => <div key={finding.label}><dt>{finding.label}</dt><dd>{finding.value}</dd></div>)}</dl>
-            {guidance && <div className="module-guidance"><p><strong>Why this grade:</strong> {guidance.reason}</p>
+            {guidance && <div className="module-guidance"><p><strong>{id === "subdomains" ? "What this means:" : "Why this grade:"}</strong> {guidance.reason}</p>
               <p><strong>Next step:</strong> {guidance.next}</p></div>}
             {names.length > 0 && <SubdomainList names={names} />}
             <details><summary>View raw data</summary><pre>{JSON.stringify(result.raw, null, 2)}</pre></details>

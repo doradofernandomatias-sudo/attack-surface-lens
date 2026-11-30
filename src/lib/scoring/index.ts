@@ -1,11 +1,10 @@
 import type { Grade, ModuleId, ModuleResult } from "../report";
 
-export const WEIGHTS: Record<ModuleId, number> = {
+export const WEIGHTS: Record<Exclude<ModuleId, "subdomains">, number> = {
   headers: 25,
   email: 25,
   tls: 20,
   dns: 15,
-  subdomains: 15,
 };
 
 export const GRADE_THRESHOLDS = [
@@ -29,13 +28,12 @@ export function getRiskLevel(risk: number | null) {
 export function summarizeRisk(modules: Record<ModuleId, ModuleResult>) {
   let weightedScore = 0;
   let weight = 0;
-  let completedModules = 0;
-  for (const id of Object.keys(WEIGHTS) as ModuleId[]) {
+  const completedModules = Object.values(modules).filter(({ status }) => status === "ok").length;
+  for (const id of Object.keys(WEIGHTS) as (keyof typeof WEIGHTS)[]) {
     const result = modules[id];
-    if (result.status !== "ok") continue;
+    if (result.status !== "ok" || result.score === null) continue;
     weightedScore += result.score * WEIGHTS[id];
     weight += WEIGHTS[id];
-    completedModules++;
   }
   return { riskScore: weight ? Math.round(100 - weightedScore / weight) : null, completedModules };
 }

@@ -50,7 +50,7 @@ async function lookupSubdomains(domain: string, signal: AbortSignal) {
 export async function scanSubdomains(domain: string, signal: AbortSignal) {
   const result = await lookupSubdomains(domain, signal);
   return {
-    score: Math.max(60, 100 - Math.ceil(result.total / 5) * 5),
+    score: null,
     findings: [
       { label: "Discovered names", value: String(result.total) },
       { label: "Listed in report", value: String(result.names.length) },

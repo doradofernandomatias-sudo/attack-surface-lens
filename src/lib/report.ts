@@ -10,7 +10,9 @@ export type ModuleId = keyof typeof MODULES;
 export type Grade = "A" | "B" | "C" | "D" | "E" | "F";
 export type Finding = { label: string; value: string };
 export type ModuleResult = { durationMs: number } & (
-  | { status: "ok"; score: number; grade: Grade; findings: Finding[]; raw: unknown }
+  | ({ status: "ok"; findings: Finding[]; raw: unknown } & (
+    { score: number; grade: Grade } | { score: null; grade: null }
+  ))
   | { status: "error"; score: null; grade: null; findings: []; raw: null; error: string }
 );
 
