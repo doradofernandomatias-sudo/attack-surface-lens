@@ -1,7 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { parseSubdomains } from "../src/lib/modules/crtsh";
 import { parseDnsResponse, parseTxt } from "../src/lib/modules/dns";
-import { parseDkim, parseDmarc, parseSpf } from "../src/lib/modules/email";
+import { parseDkim, parseDmarc, parseSpf, scanEmail } from "../src/lib/modules/email";
 import { parseSecurityHeaders } from "../src/lib/modules/headers";
 import { parseCertificate } from "../src/lib/modules/tls";
 
@@ -82,5 +82,46 @@ describe("module parsers", () => {
     expect(parseCertificate(cert, false, now).score).toBe(0);
     expect(parseCertificate(cert, true, Date.UTC(2030, 1, 1)).score).toBe(0);
     expect(() => parseCertificate({ ...cert, valid_to: "bad date" }, true, now)).toThrow("validity dates");
+  });
+});
+
+describe("DMARC policy discovery", () => {
+  it.each([
+    ["v=DMARC1; p=reject; sp=quarantine", "quarantine", 30],
+    ["v=DMARC1; p=reject", "reject", 35],
+  ])("inherits the effective policy from %s when the subdomain has no DMARC record", async (record, policy, score) => {
+    const fetchFixture = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const name = new URL(String(input)).searchParams.get("name");
+      return Response.json({ Status: 0, Answer: name === "_dmarc.example.co.uk" ? [{ type: 16, data: record }] : [] });
+    });
+    try {
+      const result = await scanEmail("shop.eu.example.co.uk", AbortSignal.timeout(1000));
+      expect(result).toMatchObject({
+        score, raw: { dmarc: { policy, inheritedFrom: "example.co.uk" } },
+      });
+      expect(result.findings).toContainEqual({
+        label: "DMARC", value: `p=${policy} (inherited from example.co.uk) · no aggregate reporting`,
+      });
+      expect(fetchFixture.mock.calls.map(([input]) => new URL(String(input)).searchParams.get("name")))
+        .not.toContain("_dmarc.eu.example.co.uk");
+    } finally {
+      fetchFixture.mockRestore();
+    }
+  });
+
+  it("does not query the organizational domain when the subdomain publishes its own DMARC record", async () => {
+    const fetchFixture = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const name = new URL(String(input)).searchParams.get("name");
+      return Response.json({ Status: 0, Answer: name === "_dmarc.shop.example.co.uk" ?
+        [{ type: 16, data: "v=DMARC1; p=none; sp=reject" }] : [] });
+    });
+    try {
+      const result = await scanEmail("shop.example.co.uk", AbortSignal.timeout(1000));
+      expect(result).toMatchObject({ score: 10, raw: { dmarc: { policy: "none", inheritedFrom: undefined } } });
+      expect(fetchFixture.mock.calls.map(([input]) => new URL(String(input)).searchParams.get("name")))
+        .not.toContain("_dmarc.example.co.uk");
+    } finally {
+      fetchFixture.mockRestore();
+    }
   });
 });

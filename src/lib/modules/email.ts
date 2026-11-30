@@ -1,3 +1,4 @@
+import { getDomain } from "tldts";
 import { lookupDns, parseTxt } from "./dns";
 
 export const DKIM_SELECTORS = ["google", "default", "selector1", "selector2", "k1", "mail", "dkim", "s1", "s2"];
@@ -20,11 +21,26 @@ export function parseSpf(txt: string[]) {
   };
 }
 
-export function parseDmarc(txt: string[]) {
+function dmarcPolicy(value: string | undefined) {
+  const policy = value?.toLowerCase();
+  return policy === "none" || policy === "quarantine" || policy === "reject" ? policy : null;
+}
+
+export function parseDmarc(txt: string[], useSubdomainPolicy = false) {
   const records = txt.map(parseTxt).filter((record) => /^v\s*=\s*DMARC1(?:\s*;|$)/i.test(record));
   const tags = parseTags(records.length === 1 ? records[0] : "");
-  const policy = tags.get("p")?.toLowerCase();
-  return { records, policy: policy === "none" || policy === "quarantine" || policy === "reject" ? policy : null, aggregateReports: Boolean(tags.get("rua")) };
+  const policy = dmarcPolicy(tags.get("p"));
+  const effectivePolicy = policy && useSubdomainPolicy && tags.has("sp") ? dmarcPolicy(tags.get("sp")) : policy;
+  return { records, policy: effectivePolicy, aggregateReports: Boolean(tags.get("rua")) };
+}
+
+async function lookupDmarc(domain: string, signal: AbortSignal) {
+  const local = parseDmarc(await lookupDns(`_dmarc.${domain}`, "TXT", signal));
+  const organization = getDomain(domain, { allowPrivateDomains: true });
+  if (local.records.length || !organization || organization === domain) return { ...local, inheritedFrom: undefined };
+
+  const inherited = parseDmarc(await lookupDns(`_dmarc.${organization}`, "TXT", signal), true);
+  return { ...inherited, inheritedFrom: inherited.policy ? organization : undefined };
 }
 
 export function parseDkim(txt: string[]): string[] {
@@ -36,13 +52,12 @@ export function parseDkim(txt: string[]): string[] {
 }
 
 export async function scanEmail(domain: string, signal: AbortSignal) {
-  const [spfTxt, dmarcTxt, ...dkimResults] = await Promise.all([
+  const [spfTxt, dmarc, ...dkimResults] = await Promise.all([
     lookupDns(domain, "TXT", signal),
-    lookupDns(`_dmarc.${domain}`, "TXT", signal),
+    lookupDmarc(domain, signal),
     ...DKIM_SELECTORS.map((selector) => lookupDns(`${selector}._domainkey.${domain}`, "TXT", signal)),
   ]);
   const spf = parseSpf(spfTxt);
-  const dmarc = parseDmarc(dmarcTxt);
   const dkim = Object.fromEntries(DKIM_SELECTORS.map((selector, i) => [selector, parseDkim(dkimResults[i])]));
   const found = Object.keys(dkim).filter((selector) => dkim[selector].length);
   const spfScore = spf.records.length !== 1 ? 0 : 10 +
@@ -52,7 +67,7 @@ export async function scanEmail(domain: string, signal: AbortSignal) {
     score: spfScore + policyScore + (dmarc.policy && dmarc.aggregateReports ? 5 : 0) + (found.length ? 20 : 0),
     findings: [
       { label: "SPF", value: spf.records.length === 1 ? `${spf.all ?? "No all mechanism"} · ${spf.lookups} direct lookup terms` : spf.records.length ? "Multiple SPF records" : "Not found" },
-      { label: "DMARC", value: dmarc.policy ? `p=${dmarc.policy} · ${dmarc.aggregateReports ? "reports configured" : "no aggregate reporting"}` : "No valid policy found" },
+      { label: "DMARC", value: dmarc.policy ? `p=${dmarc.policy}${dmarc.inheritedFrom ? ` (inherited from ${dmarc.inheritedFrom})` : ""} · ${dmarc.aggregateReports ? "reports configured" : "no aggregate reporting"}` : "No valid policy found" },
       { label: "DKIM", value: found.length ? found.join(", ") : "Not found under the selectors checked" },
     ],
     raw: { spf, dmarc, dkim },
