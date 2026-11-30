@@ -69,6 +69,14 @@ describe("module parsers", () => {
     expect(parseSecurityHeaders({}).score).toBe(0);
   });
 
+  it("scores only the first value of a duplicated HSTS header and preserves the raw header", () => {
+    const joined = "max-age=31536000,max-age=0";
+    expect(parseSecurityHeaders({ "strict-transport-security": joined })).toMatchObject({
+      score: 25, headers: { "strict-transport-security": joined },
+    });
+    expect(parseSecurityHeaders({ "strict-transport-security": ["max-age=0", "max-age=31536000"] }).score).toBe(0);
+  });
+
   it("reports trust, dates, and days remaining without treating expired or untrusted certs as healthy", () => {
     const cert = {
       issuer: { O: "Example CA" }, subject: { CN: "example.com" },

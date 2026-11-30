@@ -18,7 +18,8 @@ export function parseSecurityHeaders(headers: Record<string, string | string[] |
     const entry = headers[name];
     return [name, (Array.isArray(entry) ? entry.join(", ") : entry ?? "").trim()];
   }));
-  const hstsMaxAge = result["strict-transport-security"].match(/(?:^|;)\s*max-age\s*=\s*(\d+)(?=\s*(?:;|$))/i);
+  const [firstHsts] = result["strict-transport-security"].split(",", 1);
+  const hstsMaxAge = firstHsts.match(/(?:^|;)\s*max-age\s*=\s*(\d+)(?=\s*(?:;|$))/i);
   const referrer = result["referrer-policy"].toLowerCase().split(",").map((part) => part.trim()).pop() ?? "";
   const present = {
     "strict-transport-security": Number(hstsMaxAge?.[1]) > 0,
