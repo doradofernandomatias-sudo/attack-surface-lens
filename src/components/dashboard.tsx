@@ -1,0 +1,208 @@
+"use client";
+
+import Link from "next/link";
+import { useRef, useState, useSyncExternalStore, type FormEvent } from "react";
+import { createDemoReport } from "../lib/demo";
+import { MODULES, type ModuleId, type Report } from "../lib/report";
+import { Icon } from "./icons";
+
+const SOURCE = "https://github.com/doradofernandomatias-sudo/attack-surface-lens";
+const HISTORY_KEY = "attack-surface-lens:history:v1";
+const HISTORY_EVENT = "asl-history-change";
+const IDS = Object.keys(MODULES) as ModuleId[];
+const MODULE_ICONS = { subdomains: "branch", dns: "dns", email: "email", headers: "headers", tls: "tls" };
+const MODULE_HINTS = { subdomains: "Certificate Transparency", dns: "Cloudflare DNS-over-HTTPS",
+  email: "SPF, DMARC & DKIM", headers: "HTTPS response policies", tls: "Certificate trust & expiry" };
+
+function subscribe(callback: () => void) {
+  window.addEventListener("storage", callback);
+  window.addEventListener(HISTORY_EVENT, callback);
+  return () => {
+    window.removeEventListener("storage", callback);
+    window.removeEventListener(HISTORY_EVENT, callback);
+  };
+}
+
+function readHistory() {
+  try { return localStorage.getItem(HISTORY_KEY) ?? "[]"; } catch { return "[]"; }
+}
+
+function getHistory(snapshot: string): Report[] {
+  try {
+    const entries = JSON.parse(snapshot);
+    return Array.isArray(entries) ? entries.filter((item) =>
+      item && typeof item.id === "string" && typeof item.domain === "string" &&
+      typeof item.scannedAt === "string" && item.modules && IDS.every((id) => item.modules[id]),
+    ) : [];
+  } catch { return []; }
+}
+
+function updateHistory(entries: Report[]) {
+  try {
+    localStorage.setItem(HISTORY_KEY, JSON.stringify(entries));
+    window.dispatchEvent(new Event(HISTORY_EVENT));
+    return true;
+  } catch { return false; }
+}
+
+function saveReport(report: Report) {
+  const entries = getHistory(readHistory()).filter((entry) => entry.id !== report.id);
+  while (entries.length > 11) entries.pop();
+  for (let count = entries.length; count >= 0; count--) {
+    if (updateHistory([report, ...entries.slice(0, count)])) return true;
+  }
+  return false;
+}
+
+function exportReport(report: Report) {
+  const url = URL.createObjectURL(new Blob([JSON.stringify(report, null, 2)], { type: "application/json" }));
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = `${report.domain}${report.demo ? "-demo" : ""}-report.json`;
+  anchor.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function ReportView({ report }: { report: Report }) {
+  const risk = report.riskScore;
+  const partial = report.completedModules !== IDS.length;
+  const level = risk === null ? "Unavailable" : risk < 25 ? "Low risk" : risk < 50 ? "Moderate risk" : risk < 75 ? "Elevated risk" : "High risk";
+  return <>
+    <div className="report-summary panel">
+      <div className="gauge" role="img" aria-label={risk === null ? "Risk score unavailable" : `Risk score ${risk} out of 100`}>
+        <svg viewBox="0 0 100 100" aria-hidden="true">
+          <circle cx="50" cy="50" r="42" className="gauge-track" />
+          <circle cx="50" cy="50" r="42" className="gauge-fill" pathLength="100" strokeDasharray={`${risk ?? 0} 100`} />
+        </svg>
+        <span><strong>{risk ?? "–"}</strong><small>/ 100</small></span>
+      </div>
+      <div className="report-heading">
+        <p className="eyebrow">{report.demo ? "SIMULATED REPORT" : "LIVE SCAN REPORT"}</p>
+        <h2 id="report-title">{report.domain}</h2>
+        <p>{level} <span aria-hidden="true">·</span> {report.completedModules}/{IDS.length} modules completed {!report.demo && `· ${(report.durationMs / 1000).toFixed(1)}s`}</p>
+        {partial && <p className="partial">Unavailable modules are excluded from the weighted score.</p>}
+        {report.demo && <p className="partial">Sample data only. No network requests were made.</p>}
+      </div>
+      <button className="quiet-button export" onClick={() => exportReport(report)}><Icon name="download" /> Export JSON</button>
+    </div>
+    <div className="section-heading"><h3>Module breakdown</h3><p>Higher module grades indicate stronger posture.</p></div>
+    <div className="report-modules">
+      {IDS.map((id) => {
+        const result = report.modules[id];
+        return <article className="module-card panel" key={id}>
+          <header>
+            <span className="module-icon"><Icon name={MODULE_ICONS[id]} /></span>
+            <div><h4>{MODULES[id]}</h4><p>{MODULE_HINTS[id]}</p></div>
+            <span className={`grade grade-${result.grade ?? "error"}`}>{result.grade ?? "Error"}</span>
+          </header>
+          {result.status === "error" ? <p className="module-error">{result.error}</p> : <>
+            <dl>{result.findings.map((finding) => <div key={finding.label}><dt>{finding.label}</dt><dd>{finding.value}</dd></div>)}</dl>
+            <details><summary>View raw data</summary><pre>{JSON.stringify(result.raw, null, 2)}</pre></details>
+          </>}
+        </article>;
+      })}
+    </div>
+  </>;
+}
+
+export function Dashboard() {
+  const [domain, setDomain] = useState("");
+  const [report, setReport] = useState<Report | null>(null);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [busy, setBusy] = useState(false);
+  const reportSection = useRef<HTMLElement>(null);
+  const snapshot = useSyncExternalStore(subscribe, readHistory, () => "[]");
+  const history = getHistory(snapshot);
+
+  function showReport(next: Report, save: boolean) {
+    setReport(next);
+    setError("");
+    setNotice(save && !saveReport(next) ? "Browser storage is unavailable. You can still export this report." : "");
+    requestAnimationFrame(() => reportSection.current?.scrollIntoView({ block: "start" }));
+  }
+
+  async function handleScan(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const response = await fetch("/api/scan", {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ domain }), signal: AbortSignal.timeout(29_000),
+      });
+      const payload = await response.json().catch(() => null);
+      if (!response.ok || !payload) throw new Error(payload?.error ?? "The scan did not complete. Please try again.");
+      showReport(payload, true);
+    } catch (error) {
+      setError(error instanceof Error && error.name !== "TimeoutError" ? error.message : "The scan timed out. Please try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function changeHistory(entries: Report[]) {
+    setNotice(updateHistory(entries) ? "" : "Could not update history in this browser.");
+  }
+
+  return <>
+    <header className="topbar">
+      <div className="shell nav">
+        <Link href="/" className="brand" aria-label="Attack Surface Lens home"><span className="brand-mark"><Icon name="lens" size={23} /></span>Attack Surface <span>Lens</span></Link>
+        <a className="github" href={SOURCE}><Icon name="github" size={16} /> GitHub <span aria-hidden="true">↗</span></a>
+      </div>
+    </header>
+    <main className="shell">
+      <section className="hero" aria-labelledby="hero-title">
+        <p className="hero-tag"><span /> DOMAIN SECURITY INTELLIGENCE</p>
+        <h1 id="hero-title">See your domain<br className="desktop-break" /> from <em>the outside in.</em></h1>
+        <p className="hero-copy">See what your public DNS, email records, and HTTPS settings reveal, without probing ports or signing up.</p>
+      </section>
+      <section className="scan-panel panel" aria-label="Start a scan">
+        <form onSubmit={handleScan}>
+          <label htmlFor="domain">Domain name</label>
+          <div className="form-line">
+            <div className="input-wrap"><Icon name="globe" size={21} /><input id="domain" value={domain} onChange={(event) => setDomain(event.target.value)}
+              placeholder="example.com" autoComplete="off" autoCorrect="off" autoCapitalize="none" spellCheck={false} maxLength={254} required /></div>
+            <button type="submit" className="primary" disabled={busy}>{busy ? "Scanning…" : "Scan domain"}<Icon name="arrow" /></button>
+          </div>
+        </form>
+        <div className="scan-meta">
+          <span><Icon name="tls" size={15} /> Public sources only · No port scanning</span>
+          <button className="demo" type="button" lang="es" disabled={busy} onClick={() => showReport(createDemoReport(), true)}>
+            <Icon name="play" size={14} /> Cargar escaneo de ejemplo (Demo)
+          </button>
+        </div>
+        {busy && <p className="form-feedback" role="status">Checking five modules in parallel. This can take a few seconds.</p>}
+        {error && <p className="form-feedback error" role="alert">{error}</p>}
+        {notice && <p className="form-feedback" role="status">{notice}</p>}
+      </section>
+      <section ref={reportSection} className="results" aria-label={report ? "Scan report" : "What we check"}>
+        {report ? <ReportView report={report} /> : <>
+          <div className="section-heading"><h2>What we check</h2><p>Five modules · One risk score</p></div>
+          <div className="module-preview">{IDS.map((id, i) => <div className="preview-card panel" key={id}>
+            <div className="preview-top"><span className="module-icon"><Icon name={MODULE_ICONS[id]} /></span><span>0{i + 1}</span></div>
+            <h3>{MODULES[id]}</h3><p>{MODULE_HINTS[id]}</p>
+          </div>)}</div>
+        </>}
+      </section>
+      <section className="history" aria-labelledby="history-title">
+        <div className="section-heading"><h2 id="history-title">Scan history</h2>
+          {history.length > 0 && <button className="text-button" onClick={() => changeHistory([])}>Clear all</button>}
+        </div>
+        {history.length === 0 ? <div className="empty-history panel"><Icon name="clock" /><p>No scans yet. Reports you open will be saved in this browser.</p></div> :
+          <ul className="history-list panel">{history.map((entry) => <li key={entry.id}>
+            <button className="history-open" disabled={busy} onClick={() => showReport(entry, false)}>
+              <Icon name="clock" /><span><strong>{entry.domain}</strong><small>{entry.demo ? "Demo" : new Date(entry.scannedAt).toLocaleString()}</small></span>
+              <span className="history-risk">{entry.riskScore ?? "–"}/100</span><Icon name="arrow" size={16} />
+            </button>
+            <button className="delete-button" aria-label={`Delete ${entry.demo ? "demo report" : entry.domain} from history`}
+              onClick={() => changeHistory(history.filter((item) => item.id !== entry.id))}><Icon name="trash" size={17} /></button>
+          </li>)}</ul>}
+      </section>
+    </main>
+    <footer className="shell footer"><span><Icon name="lens" size={16} /> Attack Surface Lens</span><span>Public signals, not a penetration test.</span></footer>
+  </>;
+}
