@@ -34,9 +34,11 @@ export async function lookupDns(name: string, type: DnsType, signal: AbortSignal
 export async function scanDns(domain: string, addresses: AddressRecords, signal: AbortSignal) {
   const [MX, NS, TXT] = await Promise.all((["MX", "NS", "TXT"] as const).map((type) => lookupDns(domain, type, signal)));
   const records = { ...addresses, MX, NS, TXT };
+  const nullMx = MX.length === 1 && /^0\s+\.$/.test(MX[0]);
   return {
     score: 80 + (NS.length ? 20 : 0),
-    findings: Object.entries(records).map(([label, values]) => ({ label, value: `${values.length} record(s)` })),
+    findings: Object.entries(records).map(([label, values]) =>
+      ({ label, value: label === "MX" && nullMx ? "Null MX · accepts no mail" : `${values.length} record(s)` })),
     raw: records,
   };
 }

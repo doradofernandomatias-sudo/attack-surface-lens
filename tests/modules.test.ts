@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { parseSubdomains, scanSubdomains } from "../src/lib/modules/crtsh";
-import { parseDnsResponse, parseTxt } from "../src/lib/modules/dns";
+import { parseDnsResponse, parseTxt, scanDns } from "../src/lib/modules/dns";
 import { parseDkim, parseDmarc, parseSpf, scanEmail } from "../src/lib/modules/email";
 import { headerConnectionError, parseSecurityHeaders } from "../src/lib/modules/headers";
 import { parseCertificate } from "../src/lib/modules/tls";
@@ -60,6 +60,43 @@ describe("module parsers", () => {
       .toMatchObject({ all: "-all", lookups: 3 });
     expect(parseSpf(["v=spf1 all"])).toMatchObject({ all: "+all", lookups: 0 });
     expect(parseSpf(["v=spf1 -all", "v=spf1 ~all"])).toMatchObject({ all: null, lookups: 0 });
+  });
+
+  it("labels a standalone null MX without changing the raw record", async () => {
+    const fixture = vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => Response.json({
+      Status: 0, Answer: new URL(String(url)).searchParams.get("type") === "MX" ? [{ type: 15, data: "0 ." }] : [],
+    }));
+    try {
+      expect(await scanDns("example.com", { A: ["1.1.1.1"], AAAA: [] }, AbortSignal.timeout(1000))).toMatchObject({
+        findings: expect.arrayContaining([{ label: "MX", value: "Null MX · accepts no mail" }]),
+        raw: { MX: ["0 ."] },
+      });
+    } finally {
+      fixture.mockRestore();
+    }
+  });
+
+  it.each([
+    ["v=spf1 mx a exists:check.example.com -all", 5, "estimated", 40],
+    ["v=spf1 " + "mx ".repeat(10) + "-all", 11, "over-limit", 30],
+    ["v=spf1 include:example.com -all", 3, "incomplete", 30],
+  ])("estimates nested SPF lookups with a hard cap and loop guard: %s", async (record, count, status, score) => {
+    const records: Record<string, string> = {
+      "example.com": "v=spf1 include:_spf.example.com -all redirect=unused.example.com",
+      "_spf.example.com": "v=spf1 redirect=_nested.example.com",
+      "_nested.example.com": record,
+    };
+    const fixture = vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => {
+      const name = new URL(String(url)).searchParams.get("name") ?? "";
+      return Response.json({ Status: 0, Answer: records[name] ? [{ type: 16, data: records[name] }] : [] });
+    });
+    try {
+      expect(await scanEmail("example.com", AbortSignal.timeout(1000))).toMatchObject({ score, raw: { spf: { recursive: { count, status } } } });
+      expect(fixture.mock.calls.some(([url]) => String(url).includes("unused.example.com"))).toBe(false);
+      expect(fixture.mock.calls.filter(([url]) => new URL(String(url)).searchParams.get("name") === "example.com")).toHaveLength(1);
+    } finally {
+      fixture.mockRestore();
+    }
   });
 
   it("parses a DMARC policy and rejects duplicate records", () => {

@@ -28,7 +28,7 @@ export function getModuleGuidance(id: ModuleId, result: Extract<ModuleResult, { 
       const reason = "The grade combines the SPF policy and lookup count, DMARC enforcement and reporting, and DKIM keys found.";
       if (!dmarc.policy || dmarc.policy === "none") return { reason,
         next: "Start with DMARC: review aggregate reports and confirm legitimate senders before moving to enforcement." };
-      if (spf.all !== "-all" || (typeof spf.lookups === "number" && spf.lookups > 10)) return { reason,
+      if (spf.all !== "-all" || fields(spf.recursive).status !== "estimated") return { reason,
         next: "Review SPF: inventory authorized senders and check the lookup budget before tightening the policy." };
       if (!foundDkim) return { reason,
         next: "Confirm DKIM signing and the active selector with your mail provider; discovery only covers common selectors." };
