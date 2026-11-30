@@ -3,7 +3,7 @@ import { TtlCache } from "../src/lib/cache";
 import { createDemoReport } from "../src/lib/demo";
 import { RateLimiter } from "../src/lib/ratelimit";
 import type { ModuleResult } from "../src/lib/report";
-import { getGrade, summarizeRisk } from "../src/lib/scoring";
+import { getGrade, getRiskLevel, summarizeRisk } from "../src/lib/scoring";
 
 const failed: ModuleResult = {
   status: "error", grade: null, score: null, findings: [], raw: null, error: "Source unavailable", durationMs: 10,
@@ -23,6 +23,13 @@ describe("scoring", () => {
     expect(summarizeRisk({ ...modules, email: failed })).toEqual({ riskScore: 8, completedModules: 4 });
     expect(summarizeRisk({ subdomains: failed, email: failed, dns: failed, headers: failed, tls: failed }))
       .toEqual({ riskScore: null, completedModules: 0 });
+  });
+
+  it("labels risk bands at their displayed thresholds", () => {
+    expect([null, 0, 24, 25, 49, 50, 74, 75, 100].map(getRiskLevel)).toEqual([
+      "Unavailable", "Low risk", "Low risk", "Moderate risk", "Moderate risk",
+      "Elevated risk", "Elevated risk", "High risk", "High risk",
+    ]);
   });
 });
 

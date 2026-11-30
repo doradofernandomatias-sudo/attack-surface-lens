@@ -1,6 +1,6 @@
 import type { Grade, ModuleId, ModuleResult } from "../report";
 
-const WEIGHTS: Record<ModuleId, number> = {
+export const WEIGHTS: Record<ModuleId, number> = {
   headers: 25,
   email: 25,
   tls: 20,
@@ -8,13 +8,22 @@ const WEIGHTS: Record<ModuleId, number> = {
   subdomains: 15,
 };
 
+export const GRADE_THRESHOLDS = [
+  { grade: "F", minimum: 0 }, { grade: "E", minimum: 50 }, { grade: "D", minimum: 60 },
+  { grade: "C", minimum: 70 }, { grade: "B", minimum: 80 }, { grade: "A", minimum: 90 },
+] as const;
+
+export const RISK_BANDS = [
+  { label: "Low risk", minimum: 0 }, { label: "Moderate risk", minimum: 25 },
+  { label: "Elevated risk", minimum: 50 }, { label: "High risk", minimum: 75 },
+] as const;
+
 export function getGrade(score: number): Grade {
-  if (score >= 90) return "A";
-  if (score >= 80) return "B";
-  if (score >= 70) return "C";
-  if (score >= 60) return "D";
-  if (score >= 50) return "E";
-  return "F";
+  return GRADE_THRESHOLDS.findLast(({ minimum }) => score >= minimum)?.grade ?? "F";
+}
+
+export function getRiskLevel(risk: number | null) {
+  return risk === null ? "Unavailable" : RISK_BANDS.findLast(({ minimum }) => risk >= minimum)?.label ?? "Unavailable";
 }
 
 export function summarizeRisk(modules: Record<ModuleId, ModuleResult>) {
