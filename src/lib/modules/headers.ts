@@ -14,6 +14,10 @@ const CHECKS = {
 } as const;
 
 const HSTS_MAX_AGE = /(?:^|;)\s*max-age\s*=\s*(\d+)(?=\s*(?:;|$))/i;
+const FRAME_OPTIONS = /^(deny|sameorigin)(?:\s*,\s*\1)*$/i;
+const POLICY_ITEM = /(?:self|"[\x20-\x21\x23-\x5b\x5d-\x7e]*(?:\\["\\][\x20-\x21\x23-\x5b\x5d-\x7e]*)*")/.source;
+const POLICY_DIRECTIVE = /[a-z][a-z\d-]*=/.source + String.raw`(?:\*|\( *(?:${POLICY_ITEM}(?: +${POLICY_ITEM})*)? *\))`;
+const PERMISSIONS_POLICY = new RegExp(String.raw`^${POLICY_DIRECTIVE}(?: *, *${POLICY_DIRECTIVE})*$`);
 
 export function parseSecurityHeaders(headers: Record<string, string | string[] | undefined>) {
   const result = Object.fromEntries(Object.keys(CHECKS).map((name) => {
@@ -26,10 +30,10 @@ export function parseSecurityHeaders(headers: Record<string, string | string[] |
   const present = {
     "strict-transport-security": Number(hstsMaxAge) > 0,
     "content-security-policy": Boolean(result["content-security-policy"]),
-    "x-frame-options": /^(deny|sameorigin)$/i.test(result["x-frame-options"]),
+    "x-frame-options": FRAME_OPTIONS.test(result["x-frame-options"]),
     "x-content-type-options": /^nosniff$/i.test(result["x-content-type-options"]),
     "referrer-policy": /^(no-referrer|no-referrer-when-downgrade|same-origin|origin|strict-origin|origin-when-cross-origin|strict-origin-when-cross-origin)$/.test(referrer),
-    "permissions-policy": Boolean(result["permissions-policy"]),
+    "permissions-policy": PERMISSIONS_POLICY.test(result["permissions-policy"]),
   };
   const names = Object.keys(CHECKS) as (keyof typeof CHECKS)[];
   return {

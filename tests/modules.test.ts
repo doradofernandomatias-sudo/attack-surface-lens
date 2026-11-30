@@ -98,6 +98,21 @@ describe("module parsers", () => {
     expect(parseSecurityHeaders({}).score).toBe(0);
   });
 
+  it("credits identical X-Frame-Options values, including joined duplicates", () => {
+    expect(parseSecurityHeaders({ "x-frame-options": "SAMEORIGIN, SAMEORIGIN" }).score).toBe(15);
+    expect(parseSecurityHeaders({ "x-frame-options": ["DENY", "deny"] }).score).toBe(15);
+    expect(parseSecurityHeaders({ "x-frame-options": "DENY, invalid" }).score).toBe(0);
+  });
+
+  it("credits Permissions-Policy allowlists only with valid syntax", () => {
+    expect(parseSecurityHeaders({ "permissions-policy": 'geolocation=(self "https://example.com"), camera=(), fullscreen=*' }).score).toBe(10);
+    const invalid = String.raw`geolocation=("https://example.com\ https://other.example")`;
+    expect(parseSecurityHeaders({ "permissions-policy": invalid })).toMatchObject({
+      score: 0, findings: expect.arrayContaining([{ label: "permissions-policy", value: "Not credited: " + invalid }]),
+    });
+    expect(parseSecurityHeaders({ "permissions-policy": "geolocation=(self" }).score).toBe(0);
+  });
+
   it("scores only the first value of a duplicated HSTS header and preserves the raw header", () => {
     const joined = "max-age=31536000,max-age=0";
     expect(parseSecurityHeaders({ "strict-transport-security": joined })).toMatchObject({
