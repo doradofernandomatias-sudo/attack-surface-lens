@@ -29,10 +29,10 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - name: Scan repository for secrets with gitleaks
+      - name: Scan repository history (including merge commits) with gitleaks
         run: >
           docker run --rm -v "${{ github.workspace }}:/repo"
-          zricethezav/gitleaks:latest detect --source=/repo --redact --no-banner
+          zricethezav/gitleaks:latest detect --source=/repo --log-opts="--all -m" --redact --no-banner
 
   docker:
     runs-on: ubuntu-latest
