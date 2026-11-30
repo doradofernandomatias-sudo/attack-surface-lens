@@ -151,11 +151,20 @@ describe("module parsers", () => {
 
   it("credits Permissions-Policy allowlists only with valid syntax", () => {
     expect(parseSecurityHeaders({ "permissions-policy": 'geolocation=(self "https://example.com"), camera=(), fullscreen=*' }).score).toBe(10);
+    expect(parseSecurityHeaders({ "permissions-policy": 'geolocation=self, camera="https://example.com/a,b"' }).score).toBe(10);
     const invalid = String.raw`geolocation=("https://example.com\ https://other.example")`;
     expect(parseSecurityHeaders({ "permissions-policy": invalid })).toMatchObject({
       score: 0, findings: expect.arrayContaining([{ label: "permissions-policy", value: "Not credited: " + invalid }]),
     });
     expect(parseSecurityHeaders({ "permissions-policy": "geolocation=(self" }).score).toBe(0);
+    expect(parseSecurityHeaders({ "permissions-policy": "geolocation=self," }).score).toBe(0);
+  });
+
+  it("rejects a near-limit malformed Permissions-Policy without backtracking", () => {
+    const value = "geolocation=(self" + " ".repeat(30_000) + ' "invalid\\ escape")';
+    const start = performance.now();
+    expect(parseSecurityHeaders({ "permissions-policy": value }).score).toBe(0);
+    expect(performance.now() - start).toBeLessThan(250);
   });
 
   it("scores only the first value of a duplicated HSTS header and preserves the raw header", () => {

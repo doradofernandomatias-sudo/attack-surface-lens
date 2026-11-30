@@ -15,10 +15,57 @@ const CHECKS = {
 
 const HSTS_MAX_AGE = /(?:^|;)\s*max-age\s*=\s*(\d+)(?=\s*(?:;|$))/i;
 const FRAME_OPTIONS = /^(deny|sameorigin)(?:\s*,\s*\1)*$/i;
-const POLICY_ITEM = /(?:self|"[\x20-\x21\x23-\x5b\x5d-\x7e]*(?:\\["\\][\x20-\x21\x23-\x5b\x5d-\x7e]*)*")/.source;
-const POLICY_DIRECTIVE = /[a-z][a-z\d-]*=/.source + String.raw`(?:\*|\( *(?:${POLICY_ITEM}(?: +${POLICY_ITEM})*)? *\))`;
-const PERMISSIONS_POLICY = new RegExp(String.raw`^${POLICY_DIRECTIVE}(?: *, *${POLICY_DIRECTIVE})*$`);
 const CERTIFICATE_CODES = /^(?:CERT_|ERR_TLS_CERT_|DEPTH_ZERO_SELF_SIGNED_CERT$|SELF_SIGNED_CERT_IN_CHAIN$|UNABLE_TO_(?:VERIFY_LEAF_SIGNATURE|GET_ISSUER_CERT(?:_LOCALLY)?)$)/;
+
+function validPermissionsPolicy(policy: string) {
+  let i = 0;
+  const key = /[a-z][a-z\d-]*=/y;
+  const token = /(?:self|\*)/y;
+
+  function consume(pattern: RegExp) {
+    pattern.lastIndex = i;
+    if (!pattern.test(policy)) return false;
+    i = pattern.lastIndex;
+    return true;
+  }
+
+  function skipSpaces() {
+    const start = i;
+    while (policy[i] === " ") i++;
+    return i !== start;
+  }
+
+  function consumeItem() {
+    if (policy[i] !== '"') return consume(token);
+    i++;
+    while (i < policy.length) {
+      const code = policy.charCodeAt(i++);
+      if (code === 0x22) return true;
+      if (code === 0x5c) {
+        if (policy[i] !== '"' && policy[i] !== "\\") return false;
+        i++;
+      } else if (code < 0x20 || code > 0x7e) return false;
+    }
+    return false;
+  }
+
+  do {
+    skipSpaces();
+    if (!consume(key)) return false;
+    if (policy[i] === "(") {
+      i++;
+      skipSpaces();
+      while (policy[i] !== ")") {
+        if (!consumeItem()) return false;
+        if (!skipSpaces() && policy[i] !== ")") return false;
+      }
+      i++;
+    } else if (!consumeItem()) return false;
+    skipSpaces();
+    if (i === policy.length) return true;
+  } while (policy[i++] === ",");
+  return false;
+}
 
 export class HeadersError extends Error {}
 
@@ -43,7 +90,7 @@ export function parseSecurityHeaders(headers: Record<string, string | string[] |
     "x-frame-options": FRAME_OPTIONS.test(result["x-frame-options"]),
     "x-content-type-options": /^nosniff$/i.test(result["x-content-type-options"]),
     "referrer-policy": /^(no-referrer|no-referrer-when-downgrade|same-origin|origin|strict-origin|origin-when-cross-origin|strict-origin-when-cross-origin)$/.test(referrer),
-    "permissions-policy": PERMISSIONS_POLICY.test(result["permissions-policy"]),
+    "permissions-policy": validPermissionsPolicy(result["permissions-policy"]),
   };
   const names = Object.keys(CHECKS) as (keyof typeof CHECKS)[];
   return {
