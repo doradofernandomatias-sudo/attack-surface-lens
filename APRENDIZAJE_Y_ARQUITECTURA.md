@@ -6,6 +6,20 @@ Attack Surface Lens es una aplicación Next.js con App Router, TypeScript y Tail
 
 El navegador conserva hasta 25 informes en `localStorage`: se pueden reabrir, borrar uno por uno o borrar todos. Al borrar todos, se puede deshacer durante cinco segundos. Exportar descarga el informe JSON que se está viendo. El botón **Cargar escaneo de ejemplo (Demo)** usa datos simulados incluidos en la app; no consulta la API ni el dominio.
 
+## Alcance pasivo y estado en Vercel
+
+Los tres primeros módulos consultan fuentes públicas, sin contactar al servidor del dominio. El contacto directo se limita a un GET HTTPS normal para leer las cabeceras (uno por salto, con hasta tres redirecciones HTTPS validadas) y a una negociación TLS en el puerto 443. La app no rastrea páginas, escanea puertos, aplica fuerza bruta ni prueba exploits. El puntaje describe señales visibles: no certifica que el dominio sea seguro.
+
+| Módulo | Fuente | Estado en Vercel | ¿Puntúa? |
+| --- | --- | --- | --- |
+| Subdominios | Registros públicos de certificados: crt.sh o Cert Spotter | **Limitado:** Cert Spotter consulta solo la primera página sin autenticación | No |
+| DNS | DNS sobre HTTPS de Cloudflare | Funciona | Sí |
+| Correo | DNS sobre HTTPS de Cloudflare | Funciona | Sí |
+| Cabeceras HTTPS | Respuesta HTTPS pública final | Funciona | Sí |
+| Certificado TLS | Negociación TLS pública | Funciona | Sí |
+
+En Vercel, crt.sh puede fallar o agotar el tiempo de espera. Los escaneos de prueba de `mozilla.org`, `github.com` y `example.com` usaron Cert Spotter. Aunque el módulo se complete, la cobertura es parcial: los nombres son informativos, no puntúan y no prueban que un host siga activo. DNSSEC y CAA no se califican; DKIM solo comprueba selectores comunes y SPF estima las consultas sin expandir macros. La caché y el límite de solicitudes son locales a cada instancia de Vercel.
+
 ## Qué hace cada módulo
 
 | Módulo | Implementación y cómo interpretar el resultado |
@@ -15,8 +29,6 @@ El navegador conserva hasta 25 informes en `localStorage`: se pueden reabrir, bo
 | Correo | `src/lib/modules/email.ts` lee SPF en el TXT del dominio, busca DMARC bajo `_dmarc` y busca claves DKIM en selectores comunes bajo `_domainkey`. SPF identifica el calificador de `all` y estima los términos de consulta recursivos siguiendo destinos estáticos de `include` y `redirect` hasta el límite de diez. No simula un remitente específico ni expande macros. DMARC indica la política y si hay una dirección agregada en `rua`. Si un subdominio no publica su propio registro DMARC, el informe indica si hereda `sp` (o `p` si no hay `sp`) de su dominio organizativo. No encontrar DKIM entre estos selectores no prueba que el dominio no lo use. |
 | Cabeceras HTTPS | `src/lib/modules/headers.ts` hace una consulta HTTPS normal y lee solo las cabeceras. Identifica la respuesta HTTPS final que se calificó y evalúa HSTS, CSP, X-Frame-Options, X-Content-Type-Options, Referrer-Policy y Permissions-Policy. Algunas comprobaciones validan valores básicos; la presencia de una CSP no prueba que todas sus directivas sean seguras. |
 | Certificado TLS | `src/lib/modules/tls.ts` abre una conexión TLS al puerto 443 y envía el nombre mediante SNI para obtener el certificado correcto. Registra el emisor, el sujeto, la vigencia, los días restantes y los nombres alternativos. Puede mostrar metadatos de un certificado que no pasa la validación de Node.js, pero lo identifica como no verificado, le asigna cero puntos y no le envía datos de aplicación. |
-
-Los tres primeros módulos consultan fuentes públicas, sin contactar al servidor del dominio. Los últimos dos hacen observaciones limitadas al HTTPS público (no escanean puertos ni prueban vulnerabilidades). El puntaje describe señales visibles: no certifica que el dominio sea seguro.
 
 ## Protección SSRF y DNS rebinding
 
