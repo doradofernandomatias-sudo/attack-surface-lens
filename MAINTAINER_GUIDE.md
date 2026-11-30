@@ -14,7 +14,7 @@ Guía práctica en español para mantener **Attack Surface Lens** al día sin ne
 Solo necesitás **Node.js 24** (la misma versión que usa GitHub Actions) y `npm`.
 
 ```sh
-git clone https://github.com/doradofernandomatias-sudo/attack-surface-lens.git
+git clone https://github.com/g0xlden/attack-surface-lens.git
 cd attack-surface-lens
 npm ci
 npm run dev

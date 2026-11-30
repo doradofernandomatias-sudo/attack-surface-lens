@@ -2,7 +2,7 @@
 
 Inspect the public security posture of a domain in one passive report — covering subdomains, DNS records, email authentication, HTTP security headers, and TLS certificates — with a transparent 0–100 risk score.
 
-[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Fdoradofernandomatias-sudo%2Fattack-surface-lens)
+[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Fg0xlden%2Fattack-surface-lens)
 
 ## Try it
 
