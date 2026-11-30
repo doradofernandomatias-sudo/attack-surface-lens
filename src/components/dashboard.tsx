@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent, type
 import { createDemoReport } from "../lib/demo";
 import { getHistory, HISTORY_LIMIT, isReport, limitHistory } from "../lib/history";
 import { MODULES, type ModuleId, type Report } from "../lib/report";
+import { getModuleGuidance, getSubdomainNames } from "../lib/report-guidance";
 import { getRiskLevel, GRADE_THRESHOLDS, RISK_BANDS, WEIGHTS } from "../lib/scoring";
 import { Icon } from "./icons";
 
@@ -59,6 +60,26 @@ function formatRanges(items: ReadonlyArray<{ minimum: number }>, labels: string[
     `${labels[index]} ${minimum}–${index === items.length - 1 ? 100 : items[index + 1].minimum - 1}`).join(" · ");
 }
 
+function SubdomainList({ names }: { names: string[] }) {
+  const [copyStatus, setCopyStatus] = useState("");
+
+  async function copyNames() {
+    try {
+      await navigator.clipboard.writeText(names.join("\n"));
+      setCopyStatus("Subdomains copied.");
+    } catch {
+      setCopyStatus("Could not copy automatically. You can select and copy the names.");
+    }
+  }
+
+  return <details className="subdomain-list">
+    <summary>View subdomains ({names.length})</summary>
+    <button type="button" className="quiet-button" onClick={copyNames}>Copy names</button>
+    <span role="status">{copyStatus}</span>
+    <ul>{names.map((name, index) => <li key={`${name}-${index}`}>{name}</li>)}</ul>
+  </details>;
+}
+
 function ReportView({ report, headingRef }: { report: Report; headingRef: Ref<HTMLHeadingElement> }) {
   const risk = report.riskScore;
   const partial = report.completedModules !== IDS.length;
@@ -93,6 +114,8 @@ function ReportView({ report, headingRef }: { report: Report; headingRef: Ref<HT
     <div className="report-modules">
       {IDS.map((id) => {
         const result = report.modules[id];
+        const guidance = result.status === "ok" ? getModuleGuidance(id, result) : null;
+        const names = id === "subdomains" && result.status === "ok" ? getSubdomainNames(result.raw) : [];
         return <article className="module-card panel" key={id}>
           <header>
             <span className="module-icon"><Icon name={MODULE_ICONS[id]} /></span>
@@ -101,6 +124,9 @@ function ReportView({ report, headingRef }: { report: Report; headingRef: Ref<HT
           </header>
           {result.status === "error" ? <div className="module-error"><strong>Source unavailable; not scored.</strong><p>{result.error}</p></div> : <>
             <dl>{result.findings.map((finding) => <div key={finding.label}><dt>{finding.label}</dt><dd>{finding.value}</dd></div>)}</dl>
+            {guidance && <div className="module-guidance"><p><strong>Why this grade:</strong> {guidance.reason}</p>
+              <p><strong>Next step:</strong> {guidance.next}</p></div>}
+            {names.length > 0 && <SubdomainList names={names} />}
             <details><summary>View raw data</summary><pre>{JSON.stringify(result.raw, null, 2)}</pre></details>
           </>}
         </article>;
@@ -237,7 +263,7 @@ export function Dashboard() {
         {report ? <>
           {attemptedDomain && <p className="report-context"><strong>Previous report</strong> · {busy ?
             `Scanning ${attemptedDomain}…` : `No new report was generated for ${attemptedDomain}.`}</p>}
-          <ReportView report={report} headingRef={reportHeading} />
+          <ReportView key={report.id} report={report} headingRef={reportHeading} />
         </> : <>
           <div className="section-heading"><h2>What we check</h2><p>Five modules · One risk score</p></div>
           <div className="module-preview">{IDS.map((id, i) => <div className="preview-card panel" key={id}>
