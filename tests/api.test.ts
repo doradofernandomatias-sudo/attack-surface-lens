@@ -3,7 +3,8 @@ import { POST } from "../src/app/api/scan/route";
 import { scanHeaders } from "../src/lib/modules/headers";
 import { scanTls } from "../src/lib/modules/tls";
 
-vi.mock("../src/lib/modules/headers", () => ({
+vi.mock("../src/lib/modules/headers", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../src/lib/modules/headers")>(),
   scanHeaders: vi.fn(async () => ({ score: 100, findings: [], raw: {} })),
 }));
 vi.mock("../src/lib/modules/tls", () => ({

@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { parseSubdomains, scanSubdomains } from "../src/lib/modules/crtsh";
 import { parseDnsResponse, parseTxt } from "../src/lib/modules/dns";
 import { parseDkim, parseDmarc, parseSpf, scanEmail } from "../src/lib/modules/email";
-import { parseSecurityHeaders } from "../src/lib/modules/headers";
+import { headerConnectionError, parseSecurityHeaders } from "../src/lib/modules/headers";
 import { parseCertificate } from "../src/lib/modules/tls";
 
 describe("module parsers", () => {
@@ -102,6 +102,14 @@ describe("module parsers", () => {
     expect(parseSecurityHeaders({ "x-frame-options": "SAMEORIGIN, SAMEORIGIN" }).score).toBe(15);
     expect(parseSecurityHeaders({ "x-frame-options": ["DENY", "deny"] }).score).toBe(15);
     expect(parseSecurityHeaders({ "x-frame-options": "DENY, invalid" }).score).toBe(0);
+  });
+
+  it.each([
+    ["CERT_HAS_EXPIRED", "The HTTPS certificate has expired."],
+    ["ERR_TLS_CERT_ALTNAME_INVALID", "The HTTPS certificate could not be verified."],
+    ["ECONNRESET", "The HTTPS connection failed before a response was received."],
+  ])("reports a meaningful HTTPS error for %s", (code, message) => {
+    expect(headerConnectionError(Object.assign(new Error(), { code })).message).toBe(message);
   });
 
   it("credits Permissions-Policy allowlists only with valid syntax", () => {

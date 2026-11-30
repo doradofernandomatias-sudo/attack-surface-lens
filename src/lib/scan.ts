@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { scanSubdomains } from "./modules/crtsh";
 import { scanDns } from "./modules/dns";
 import { scanEmail } from "./modules/email";
-import { scanHeaders } from "./modules/headers";
+import { HeadersError, scanHeaders } from "./modules/headers";
 import { SourceHttpError } from "./modules/source";
 import { scanTls } from "./modules/tls";
 import { MODULES, type ModuleId, type ModuleResult, type Report } from "./report";
@@ -25,8 +25,7 @@ async function runModule(id: ModuleId, run: (signal: AbortSignal) => Promise<Mod
     return {
       status: "error", score: null, grade: null, findings: [], raw: null, durationMs: Date.now() - start,
       error: signal.aborted ? "The source did not respond before the timeout." :
-        error instanceof SourceHttpError ? error.message :
-        id === "headers" ? "The website was unreachable or returned an unsafe or invalid HTTPS redirect." :
+        error instanceof SourceHttpError || (id === "headers" && error instanceof HeadersError) ? error.message :
         `${MODULES[id]} data could not be retrieved from the source.`,
     };
   }

@@ -1,6 +1,6 @@
 import type { IncomingHttpHeaders } from "node:http";
 import { request } from "node:https";
-import { normalizeDomain } from "../validate/domain";
+import { DomainError, normalizeDomain } from "../validate/domain";
 import { resolvePublicHost, selectAddress } from "../validate/resolve";
 import type { AddressRecords } from "./dns";
 
@@ -18,6 +18,16 @@ const FRAME_OPTIONS = /^(deny|sameorigin)(?:\s*,\s*\1)*$/i;
 const POLICY_ITEM = /(?:self|"[\x20-\x21\x23-\x5b\x5d-\x7e]*(?:\\["\\][\x20-\x21\x23-\x5b\x5d-\x7e]*)*")/.source;
 const POLICY_DIRECTIVE = /[a-z][a-z\d-]*=/.source + String.raw`(?:\*|\( *(?:${POLICY_ITEM}(?: +${POLICY_ITEM})*)? *\))`;
 const PERMISSIONS_POLICY = new RegExp(String.raw`^${POLICY_DIRECTIVE}(?: *, *${POLICY_DIRECTIVE})*$`);
+const CERTIFICATE_CODES = /^(?:CERT_|ERR_TLS_CERT_|DEPTH_ZERO_SELF_SIGNED_CERT$|SELF_SIGNED_CERT_IN_CHAIN$|UNABLE_TO_(?:VERIFY_LEAF_SIGNATURE|GET_ISSUER_CERT(?:_LOCALLY)?)$)/;
+
+export class HeadersError extends Error {}
+
+export function headerConnectionError(error: unknown) {
+  const code = error instanceof Error && "code" in error && typeof error.code === "string" ? error.code : "";
+  if (code === "CERT_HAS_EXPIRED") return new HeadersError("The HTTPS certificate has expired.");
+  if (CERTIFICATE_CODES.test(code)) return new HeadersError("The HTTPS certificate could not be verified.");
+  return new HeadersError("The HTTPS connection failed before a response was received.");
+}
 
 export function parseSecurityHeaders(headers: Record<string, string | string[] | undefined>) {
   const result = Object.fromEntries(Object.keys(CHECKS).map((name) => {
@@ -81,15 +91,30 @@ export async function scanHeaders(domain: string, initial: AddressRecords, signa
   let url = new URL(`https://${domain}/`);
   let records = initial;
   for (let hop = 0; hop <= 3; hop++) {
-    const { status, headers } = await readHeaders(url, selectAddress(records), signal);
+    const { status, headers } = await readHeaders(url, selectAddress(records), signal).catch((error: unknown) => {
+      throw headerConnectionError(error);
+    });
     if ([301, 302, 303, 307, 308].includes(status)) {
-      if (hop === 3 || !headers.location) throw new Error("Could not follow the website's redirects.");
-      url = checkedRedirect(headers.location, url);
-      records = await resolvePublicHost(url.hostname, signal);
+      if (hop === 3) throw new HeadersError("The HTTPS redirect limit was reached.");
+      if (!headers.location) throw new HeadersError("The HTTPS redirect did not include a destination.");
+      try {
+        url = checkedRedirect(headers.location, url);
+      } catch {
+        throw new HeadersError("Redirect blocked: only valid public HTTPS destinations on port 443 are allowed.");
+      }
+      try {
+        records = await resolvePublicHost(url.hostname, signal);
+      } catch (error) {
+        throw new HeadersError(error instanceof DomainError ? "Redirect blocked: the destination did not resolve to vetted public addresses."
+          : "The HTTPS redirect destination could not be resolved.");
+      }
       continue;
     }
     const parsed = parseSecurityHeaders(headers);
-    return { score: parsed.score, findings: parsed.findings, raw: { url: url.href, status, headers: parsed.headers } };
+    return { score: parsed.score, findings: [
+      { label: "Graded endpoint", value: `${url.href} (HTTP ${status}${hop ? `, after ${hop} redirect${hop === 1 ? "" : "s"}` : ""})` },
+      ...parsed.findings,
+    ], raw: { url: url.href, status, headers: parsed.headers } };
   }
-  throw new Error("Redirect limit exceeded.");
+  throw new HeadersError("The HTTPS redirect limit was reached.");
 }
